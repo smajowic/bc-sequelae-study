@@ -1,0 +1,51 @@
+---
+title: "Mortality HIV 90 Days After Separate Exposures Survival Analysis"
+output: word_document
+knit: (function(inputFile, encoding) { rmarkdown::render(inputFile, encoding = encoding, output_file = file.path("R:/bcrandles-15-180/Mortality/Results", format(Sys.time(), "%d-%m-%Y %Hh%Mm%Ss Mortality HIV 90 Days After Separate Exposures Survival Analysis.docx")))})
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+```{r}
+### Purpose: run survival model for risk analysis for mortality 90 days after FBI with separate exposures and HIV variable
+### Any of those with 13 FBIs vs. pure unexposed inviduals (no FBI and no potential exposures)
+### Author: Bryn Crandles
+### R version: 4.0.5
+### Date: January 2024
+
+rm(list = ls())
+library(survival)
+library(ggplot2)
+library(ggpubr)
+library(survminer)
+library(gtsummary)
+
+death.surv.data <- readr::read_csv("Data/Mortality HIV Separate Exposures After 90 Days Survival Data.csv")
+
+
+death.surv.data$start2 <- death.surv.data$start
+death.surv.data$start2[which(death.surv.data$start2 < 0)] <- 0
+death.surv.data$stop2 <- death.surv.data$stop
+death.surv.data$stop2[which(death.surv.data$stop2 < 0)] <- 0
+
+death.surv.data.2 <- death.surv.data[which(death.surv.data$sex == "M" | death.surv.data$sex == "F"), ]
+death.surv.data.3 <- death.surv.data.2[which(death.surv.data.2$start2 < death.surv.data.2$stop2), ]
+
+death.surv.data.3$sex <- as.factor(death.surv.data.3$sex)
+#death.surv.data.3$sex <- relevel(death.surv.data.3$sex, ref = "M")
+death.surv.data.3$income_band <- as.factor(death.surv.data.3$income_band)
+death.surv.data.3$CCI <- as.factor(death.surv.data.3$CCI)
+
+death.surv.data.3 <- death.surv.data.3 %>% mutate(across(c(sex, campy, salmonella, paratyphi, typhi, yersinia, shigella, crypto, cyclospora, hepA, giardia, listeria, STEC, vibrio, potexp, CCI, income_band, HIV), as.factor))
+```
+
+```{r}
+# with negative start times removed
+death.main.reg.2 <- coxph(Surv(start2, stop2, status) ~ campy + salmonella + paratyphi + typhi + yersinia + shigella + crypto + cyclospora + hepA + giardia + listeria + STEC + vibrio + potexp + (sex) + (sex) + (income_band) + (CCI) + HIV, data = death.surv.data.3, cluster = studyid, control = coxph.control(timefix = F)) %>% 
+  gtsummary::tbl_regression(exp = TRUE)
+
+
+death.main.reg.2
+```

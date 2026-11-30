@@ -1,0 +1,659 @@
+---
+title: "AKI Incidence for Graphs"
+knit: (function(inputFile, encoding) { rmarkdown::render(inputFile, encoding = encoding, output_file = file.path("R:/bcrandles-15-180/Revised-CKD-Analysis/Results", format(Sys.time(), "%d-%m-%Y %Hh%Mm%Ss AKI Incidence.docx")))})
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE)
+```
+
+### AKI
+
+
+```{r}
+
+rm(list = ls())
+
+library(dplyr)
+
+panorama <- read.csv("R:/bcrandles-15-180/Data-Transfers/Panorama/panorama_final.csv")
+# format date
+panorama$onset_data_estimate <- as.Date(panorama$onset_data_estimate, tryFormats = c("%m/%d/%y"))
+
+
+panorama.no.botulism <- panorama[-which(panorama$SURV_CONDITION == "Botulism"), ]
+
+panorama.AKI <- panorama %>% filter(SURV_CONDITION %in% c("Campylobacter Infection", "Salmonella Infection", "Paratyphoid Fever", "Typhoid Fever", "Escherichia coli Infection (shiga-toxigenic)", "Shigella Infection", "Yersinia infection", "Hepatitis A"))
+
+
+reg3 <- readr::read_csv("R:/bcrandles-15-180/Revised-CKD-Analysis/Data/reg3.csv")
+reg1 <- readr::read_csv("R:/bcrandles-15-180/Revised-CKD-Analysis/Data/reg1.csv") %>% filter(studyid %in% panorama$studyid)
+### number of person-years = 43993114 in study
+
+birth.date <- readr::read_csv("R:/working/zchen-15-180/Data/reg.csv") %>% mutate(birth_date = as.Date(birth_date,tryFormats =  "%m/%d/%Y")) 
+birth.date <- birth.date %>% select(-sex)
+
+reg1 <- left_join(reg1, birth.date, by = "studyid")
+reg3 <- left_join(reg3, birth.date, by = "studyid")
+
+reg3 <- reg3 %>% select(studyid, sex, birth_date, starts_with("daysreg")) 
+reg1 <- reg1 %>% select(studyid, sex, birth_date, starts_with("daysreg")) %>% select(-daysreg_03, -daysreg_04, -daysreg_15, -daysreg_16)
+
+
+reg3 <- reg3 %>% mutate(age_2005 =(as.Date("2005-06-30") - as.Date(birth_date))/365,
+                        age_2006 = (as.Date("2006-06-30") - as.Date(birth_date))/365,
+                        age_2007 = (as.Date("2007-06-30") - as.Date(birth_date))/365,
+                        age_2008 = (as.Date("2008-06-30") - as.Date(birth_date))/365,
+                        age_2009 = (as.Date("2009-06-30") - as.Date(birth_date))/365,
+                        age_2010 = (as.Date("2010-06-30") - as.Date(birth_date))/365,
+                        age_2011 = (as.Date("2011-06-30") - as.Date(birth_date))/365,
+                        age_2012 = (as.Date("2012-06-30") - as.Date(birth_date))/365,
+                        age_2013 = (as.Date("2013-06-30") - as.Date(birth_date))/365,
+                        age_2014 = (as.Date("2014-06-30") - as.Date(birth_date))/365)
+
+                        
+reg1 <- reg1 %>% mutate(age_2005 =(as.Date("2005-06-30") - as.Date(birth_date))/365,
+                        age_2006 = (as.Date("2006-06-30") - as.Date(birth_date))/365,
+                        age_2007 = (as.Date("2007-06-30") - as.Date(birth_date))/365,
+                        age_2008 = (as.Date("2008-06-30") - as.Date(birth_date))/365,
+                        age_2009 = (as.Date("2009-06-30") - as.Date(birth_date))/365,
+                        age_2010 = (as.Date("2010-06-30") - as.Date(birth_date))/365,
+                        age_2011 = (as.Date("2011-06-30") - as.Date(birth_date))/365,
+                        age_2012 = (as.Date("2012-06-30") - as.Date(birth_date))/365,
+                        age_2013 = (as.Date("2013-06-30") - as.Date(birth_date))/365,
+                        age_2014 = (as.Date("2014-06-30") - as.Date(birth_date))/365)
+
+
+reg3 <- reg3 %>% mutate(AKI_age_group_2005 = ifelse(age_2005 >= 90, "90+",
+                                                    ifelse(age_2005 >= 85 & age_2005 < 90, "85-89",
+                                                           ifelse(age_2005 >= 80 & age_2005 < 85, "80-84",
+                                                                  ifelse(age_2005 >= 75 & age_2005 < 80, "75-79", 
+                                                                         ifelse(age_2005 >= 70 & age_2005 < 75, "70-74",
+                                                                         ifelse(age_2005 >= 65 & age_2005 < 70, "65-69",
+                                                                                ifelse(age_2005 >= 60 & age_2005 < 65, "60-64",
+                                                                                       ifelse(age_2005 >= 50 & age_2005 < 60, "50-59", 
+                                                                                              ifelse(age_2005 >= 40 & age_2005 < 50, "40-49", 
+                                                                                                     ifelse(age_2005 >= 30 & age_2005 < 40, "30-39", 
+                                                                                                            ifelse(age_2005 >= 20 & age_2005 < 30, "20-29", 
+                                                                                                                   ifelse(age_2005 >= 10 & age_2005 < 20, "10-19",
+                                                                                                                          ifelse(age_2005 >= 1 & age_2005 < 10, "1-9",
+                                                                                                                                 ifelse(age_2005 < 1, "<1", NA)))))))
+                                                                                       ))))))))
+
+reg1 <- reg1 %>% mutate(AKI_age_group_2005 = ifelse(age_2005 >= 90, "90+",
+                                                    ifelse(age_2005 >= 85 & age_2005 < 90, "85-89",
+                                                           ifelse(age_2005 >= 80 & age_2005 < 85, "80-84",
+                                                                  ifelse(age_2005 >= 75 & age_2005 < 80, "75-79", 
+                                                                         ifelse(age_2005 >= 70 & age_2005 < 75, "70-74",
+                                                                         ifelse(age_2005 >= 65 & age_2005 < 70, "65-69",
+                                                                                ifelse(age_2005 >= 60 & age_2005 < 65, "60-64",
+                                                                                       ifelse(age_2005 >= 50 & age_2005 < 60, "50-59", 
+                                                                                              ifelse(age_2005 >= 40 & age_2005 < 50, "40-49", 
+                                                                                                     ifelse(age_2005 >= 30 & age_2005 < 40, "30-39", 
+                                                                                                            ifelse(age_2005 >= 20 & age_2005 < 30, "20-29", 
+                                                                                                                   ifelse(age_2005 >= 10 & age_2005 < 20, "10-19",
+                                                                                                                          ifelse(age_2005 >= 1 & age_2005 < 10, "1-9",
+                                                                                                                                 ifelse(age_2005 < 1, "<1", NA)))))))
+                                                                                       ))))))))
+
+reg3 <- reg3 %>% mutate(AKI_age_group_2006 = ifelse(age_2006 >= 90, "90+",
+                                                    ifelse(age_2006 >= 85 & age_2006 < 90, "85-89",
+                                                           ifelse(age_2006 >= 80 & age_2006 < 85, "80-84",
+                                                                  ifelse(age_2006 >= 75 & age_2006 < 80, "75-79", 
+                                                                         ifelse(age_2006 >= 70 & age_2006 < 75, "70-74",
+                                                                         ifelse(age_2006 >= 65 & age_2006 < 70, "65-69",
+                                                                                ifelse(age_2006 >= 60 & age_2006 < 65, "60-64",
+                                                                                       ifelse(age_2006 >= 50 & age_2006 < 60, "50-59", 
+                                                                                              ifelse(age_2006 >= 40 & age_2006 < 50, "40-49", 
+                                                                                                     ifelse(age_2006 >= 30 & age_2006 < 40, "30-39", 
+                                                                                                            ifelse(age_2006 >= 20 & age_2006 < 30, "20-29", 
+                                                                                                                   ifelse(age_2006 >= 10 & age_2006 < 20, "10-19",
+                                                                                                                          ifelse(age_2006 >= 1 & age_2006 < 10, "1-9",
+                                                                                                                                 ifelse(age_2006 < 1, "<1", NA)))))))
+                                                                                       ))))))))
+
+reg1 <- reg1 %>% mutate(AKI_age_group_2006 = ifelse(age_2006 >= 90, "90+",
+                                                    ifelse(age_2006 >= 85 & age_2006 < 90, "85-89",
+                                                           ifelse(age_2006 >= 80 & age_2006 < 85, "80-84",
+                                                                  ifelse(age_2006 >= 75 & age_2006 < 80, "75-79", 
+                                                                         ifelse(age_2006 >= 70 & age_2006 < 75, "70-74",
+                                                                         ifelse(age_2006 >= 65 & age_2006 < 70, "65-69",
+                                                                                ifelse(age_2006 >= 60 & age_2006 < 65, "60-64",
+                                                                                       ifelse(age_2006 >= 50 & age_2006 < 60, "50-59", 
+                                                                                              ifelse(age_2006 >= 40 & age_2006 < 50, "40-49", 
+                                                                                                     ifelse(age_2006 >= 30 & age_2006 < 40, "30-39", 
+                                                                                                            ifelse(age_2006 >= 20 & age_2006 < 30, "20-29", 
+                                                                                                                   ifelse(age_2006 >= 10 & age_2006 < 20, "10-19",
+                                                                                                                          ifelse(age_2006 >= 1 & age_2006 < 10, "1-9",
+                                                                                                                                 ifelse(age_2006 < 1, "<1", NA)))))))
+                                                                                       ))))))))
+
+reg3 <- reg3 %>% mutate(AKI_age_group_2007 = ifelse(age_2007 >= 90, "90+",
+                                                    ifelse(age_2007 >= 85 & age_2007 < 90, "85-89",
+                                                           ifelse(age_2007 >= 80 & age_2007 < 85, "80-84",
+                                                                  ifelse(age_2007 >= 75 & age_2007 < 80, "75-79", 
+                                                                         ifelse(age_2007 >= 70 & age_2007 < 75, "70-74",
+                                                                         ifelse(age_2007 >= 65 & age_2007 < 70, "65-69",
+                                                                                ifelse(age_2007 >= 60 & age_2007 < 65, "60-64",
+                                                                                       ifelse(age_2007 >= 50 & age_2007 < 60, "50-59", 
+                                                                                              ifelse(age_2007 >= 40 & age_2007 < 50, "40-49", 
+                                                                                                     ifelse(age_2007 >= 30 & age_2007 < 40, "30-39", 
+                                                                                                            ifelse(age_2007 >= 20 & age_2007 < 30, "20-29", 
+                                                                                                                   ifelse(age_2007 >= 10 & age_2007 < 20, "10-19",
+                                                                                                                          ifelse(age_2007 >= 1 & age_2007 < 10, "1-9",
+                                                                                                                                 ifelse(age_2007 < 1, "<1", NA)))))))
+                                                                                       ))))))))
+
+reg1 <- reg1 %>% mutate(AKI_age_group_2007 = ifelse(age_2007 >= 90, "90+",
+                                                    ifelse(age_2007 >= 85 & age_2007 < 90, "85-89",
+                                                           ifelse(age_2007 >= 80 & age_2007 < 85, "80-84",
+                                                                  ifelse(age_2007 >= 75 & age_2007 < 80, "75-79", 
+                                                                         ifelse(age_2007 >= 70 & age_2007 < 75, "70-74",
+                                                                         ifelse(age_2007 >= 65 & age_2007 < 70, "65-69",
+                                                                                ifelse(age_2007 >= 60 & age_2007 < 65, "60-64",
+                                                                                       ifelse(age_2007 >= 50 & age_2007 < 60, "50-59", 
+                                                                                              ifelse(age_2007 >= 40 & age_2007 < 50, "40-49", 
+                                                                                                     ifelse(age_2007 >= 30 & age_2007 < 40, "30-39", 
+                                                                                                            ifelse(age_2007 >= 20 & age_2007 < 30, "20-29", 
+                                                                                                                   ifelse(age_2007 >= 10 & age_2007 < 20, "10-19",
+                                                                                                                          ifelse(age_2007 >= 1 & age_2007 < 10, "1-9",
+                                                                                                                                 ifelse(age_2007 < 1, "<1", NA)))))))
+                                                                                       ))))))))
+
+
+
+
+
+reg3 <- reg3 %>% mutate(AKI_age_group_2008 = ifelse(age_2008 >= 90, "90+",
+                                                    ifelse(age_2008 >= 85 & age_2008 < 90, "85-89",
+                                                           ifelse(age_2008 >= 80 & age_2008 < 85, "80-84",
+                                                                  ifelse(age_2008 >= 75 & age_2008 < 80, "75-79", 
+                                                                         ifelse(age_2008 >= 70 & age_2008 < 75, "70-74",
+                                                                       ifelse(age_2008 >= 65 & age_2008 < 70, "65-69",
+                                                                                ifelse(age_2008 >= 60 & age_2008 < 65, "60-64",
+                                                                                       ifelse(age_2008 >= 50 & age_2008 < 60, "50-59", 
+                                                                                              ifelse(age_2008 >= 40 & age_2008 < 50, "40-49", 
+                                                                                                     ifelse(age_2008 >= 30 & age_2008 < 40, "30-39", 
+                                                                                                            ifelse(age_2008 >= 20 & age_2008 < 30, "20-29", 
+                                                                                                                   ifelse(age_2008 >= 10 & age_2008 < 20, "10-19",
+                                                                                                                          ifelse(age_2008 >= 1 & age_2008 < 10, "1-9",
+                                                                                                                                 ifelse(age_2008 < 1, "<1", NA)))))))
+                                                                                       ))))))))
+
+
+
+reg1 <- reg1 %>% mutate(AKI_age_group_2008 = ifelse(age_2008 >= 90, "90+",
+                                                    ifelse(age_2008 >= 85 & age_2008 < 90, "85-89",
+                                                           ifelse(age_2008 >= 80 & age_2008 < 85, "80-84",
+                                                                  ifelse(age_2008 >= 75 & age_2008 < 80, "75-79", 
+                                                                         ifelse(age_2008 >= 70 & age_2008 < 75, "70-74",
+                                                                       ifelse(age_2008 >= 65 & age_2008 < 70, "65-69",
+                                                                                ifelse(age_2008 >= 60 & age_2008 < 65, "60-64",
+                                                                                       ifelse(age_2008 >= 50 & age_2008 < 60, "50-59", 
+                                                                                              ifelse(age_2008 >= 40 & age_2008 < 50, "40-49", 
+                                                                                                     ifelse(age_2008 >= 30 & age_2008 < 40, "30-39", 
+                                                                                                            ifelse(age_2008 >= 20 & age_2008 < 30, "20-29", 
+                                                                                                                   ifelse(age_2008 >= 10 & age_2008 < 20, "10-19",
+                                                                                                                          ifelse(age_2008 >= 1 & age_2008 < 10, "1-9",
+                                                                                                                                 ifelse(age_2008 < 1, "<1", NA)))))))
+                                                                                       ))))))))
+
+reg3 <- reg3 %>% mutate(AKI_age_group_2009 = ifelse(age_2009 >= 90, "90+",
+                                                    ifelse(age_2009 >= 85 & age_2009 < 90, "85-89",
+                                                           ifelse(age_2009 >= 80 & age_2009 < 85, "80-84",
+                                                                  ifelse(age_2009 >= 75 & age_2009 < 80, "75-79", 
+                                                                         ifelse(age_2009 >= 70 & age_2009 < 75, "70-74",
+                                                                         ifelse(age_2009 >= 65 & age_2009 < 70, "65-69",
+                                                                                ifelse(age_2009 >= 60 & age_2009 < 65, "60-64",
+                                                                                       ifelse(age_2009 >= 50 & age_2009 < 60, "50-59", 
+                                                                                              ifelse(age_2009 >= 40 & age_2009 < 50, "40-49", 
+                                                                                                     ifelse(age_2009 >= 30 & age_2009 < 40, "30-39", 
+                                                                                                            ifelse(age_2009 >= 20 & age_2009 < 30, "20-29", 
+                                                                                                                   ifelse(age_2009 >= 10 & age_2009 < 20, "10-19",
+                                                                                                                          ifelse(age_2009 >= 1 & age_2009 < 10, "1-9",
+                                                                                                                                 ifelse(age_2009 < 1, "<1", NA)))))))
+                                                                                       ))))))))
+
+reg1 <- reg1 %>% mutate(AKI_age_group_2009 = ifelse(age_2009 >= 90, "90+",
+                                                    ifelse(age_2009 >= 85 & age_2009 < 90, "85-89",
+                                                           ifelse(age_2009 >= 80 & age_2009 < 85, "80-84",
+                                                                  ifelse(age_2009 >= 75 & age_2009 < 80, "75-79", 
+                                                                         ifelse(age_2009 >= 70 & age_2009 < 75, "70-74",
+                                                                         ifelse(age_2009 >= 65 & age_2009 < 70, "65-69",
+                                                                                ifelse(age_2009 >= 60 & age_2009 < 65, "60-64",
+                                                                                       ifelse(age_2009 >= 50 & age_2009 < 60, "50-59", 
+                                                                                              ifelse(age_2009 >= 40 & age_2009 < 50, "40-49", 
+                                                                                                     ifelse(age_2009 >= 30 & age_2009 < 40, "30-39", 
+                                                                                                            ifelse(age_2009 >= 20 & age_2009 < 30, "20-29", 
+                                                                                                                   ifelse(age_2009 >= 10 & age_2009 < 20, "10-19",
+                                                                                                                          ifelse(age_2009 >= 1 & age_2009 < 10, "1-9",
+                                                                                                                                 ifelse(age_2009 < 1, "<1", NA)))))))
+                                                                                       ))))))))
+
+
+reg3 <- reg3 %>% mutate(AKI_age_group_2010 = ifelse(age_2010 >= 90, "90+",
+                                                    ifelse(age_2010 >= 85 & age_2010 < 90, "85-89",
+                                                           ifelse(age_2010 >= 80 & age_2010 < 85, "80-84",
+                                                                  ifelse(age_2010 >= 75 & age_2010 < 80, "75-79", 
+                                                                         ifelse(age_2010 >= 70 & age_2010 < 75, "70-74",
+                                                                         ifelse(age_2010 >= 65 & age_2010 < 70, "65-69",
+                                                                              ifelse(age_2010 >= 60 & age_2010 < 65, "60-64",
+                                                                                       ifelse(age_2010 >= 50 & age_2010 < 60, "50-59", 
+                                                                                              ifelse(age_2010 >= 40 & age_2010 < 50, "40-49", 
+                                                                                                     ifelse(age_2010 >= 30 & age_2010 < 40, "30-39", 
+                                                                                                            ifelse(age_2010 >= 20 & age_2010 < 30, "20-29", 
+                                                                                                                   ifelse(age_2010 >= 10 & age_2010 < 20, "10-19",
+                                                                                                                          ifelse(age_2010 >= 1 & age_2010 < 10, "1-9",
+                                                                                                                                 ifelse(age_2010 < 1, "<1", NA)))))))
+                                                                                       ))))))))
+
+reg1 <- reg1 %>% mutate(AKI_age_group_2010 = ifelse(age_2010 >= 90, "90+",
+                                                    ifelse(age_2010 >= 85 & age_2010 < 90, "85-89",
+                                                           ifelse(age_2010 >= 80 & age_2010 < 85, "80-84",
+                                                                  ifelse(age_2010 >= 75 & age_2010 < 80, "75-79", 
+                                                                         ifelse(age_2010 >= 70 & age_2010 < 75, "70-74",
+                                                                         ifelse(age_2010 >= 65 & age_2010 < 70, "65-69",
+                                                                              ifelse(age_2010 >= 60 & age_2010 < 65, "60-64",
+                                                                                       ifelse(age_2010 >= 50 & age_2010 < 60, "50-59", 
+                                                                                              ifelse(age_2010 >= 40 & age_2010 < 50, "40-49", 
+                                                                                                     ifelse(age_2010 >= 30 & age_2010 < 40, "30-39", 
+                                                                                                            ifelse(age_2010 >= 20 & age_2010 < 30, "20-29", 
+                                                                                                                   ifelse(age_2010 >= 10 & age_2010 < 20, "10-19",
+                                                                                                                          ifelse(age_2010 >= 1 & age_2010 < 10, "1-9",
+                                                                                                                                 ifelse(age_2010 < 1, "<1", NA)))))))
+                                                                                       ))))))))
+
+reg3 <- reg3 %>% mutate(AKI_age_group_2011 = ifelse(age_2011 >= 90, "90+",
+                                                    ifelse(age_2011 >= 85 & age_2011 < 90, "85-89",
+                                                           ifelse(age_2011 >= 80 & age_2011 < 85, "80-84",
+                                                                  ifelse(age_2011 >= 75 & age_2011 < 80, "75-79", 
+                                                                         ifelse(age_2011 >= 70 & age_2011 < 75, "70-74",
+                                                                         ifelse(age_2011 >= 65 & age_2011 < 70, "65-69",
+                                                                                ifelse(age_2011 >= 60 & age_2011 < 65, "60-64",
+                                                                                       ifelse(age_2011 >= 50 & age_2011 < 60, "50-59", 
+                                                                                              ifelse(age_2011 >= 40 & age_2011 < 50, "40-49", 
+                                                                                                     ifelse(age_2011 >= 30 & age_2011 < 40, "30-39", 
+                                                                                                            ifelse(age_2011 >= 20 & age_2011 < 30, "20-29", 
+                                                                                                                   ifelse(age_2011 >= 10 & age_2011 < 20, "10-19",
+                                                                                                                          ifelse(age_2011 >= 1 & age_2011 < 10, "1-9",
+                                                                                                                                 ifelse(age_2011 < 1, "<1", NA)))))))
+                                                                                       ))))))))
+
+reg1 <- reg1 %>% mutate(AKI_age_group_2011 = ifelse(age_2011 >= 90, "90+",
+                                                    ifelse(age_2011 >= 85 & age_2011 < 90, "85-89",
+                                                           ifelse(age_2011 >= 80 & age_2011 < 85, "80-84",
+                                                                  ifelse(age_2011 >= 75 & age_2011 < 80, "75-79", 
+                                                                         ifelse(age_2011 >= 70 & age_2011 < 75, "70-74",
+                                                                         ifelse(age_2011 >= 65 & age_2011 < 70, "65-69",
+                                                                                ifelse(age_2011 >= 60 & age_2011 < 65, "60-64",
+                                                                                       ifelse(age_2011 >= 50 & age_2011 < 60, "50-59", 
+                                                                                              ifelse(age_2011 >= 40 & age_2011 < 50, "40-49", 
+                                                                                                     ifelse(age_2011 >= 30 & age_2011 < 40, "30-39", 
+                                                                                                            ifelse(age_2011 >= 20 & age_2011 < 30, "20-29", 
+                                                                                                                   ifelse(age_2011 >= 10 & age_2011 < 20, "10-19",
+                                                                                                                          ifelse(age_2011 >= 1 & age_2011 < 10, "1-9",
+                                                                                                                                 ifelse(age_2011 < 1, "<1", NA)))))))
+                                                                                       ))))))))
+
+reg3 <- reg3 %>% mutate(AKI_age_group_2012 = ifelse(age_2012 >= 90, "90+",
+                                                    ifelse(age_2012 >= 85 & age_2012 < 90, "85-89",
+                                                           ifelse(age_2012 >= 80 & age_2012 < 85, "80-84",
+                                                                  ifelse(age_2012 >= 75 & age_2012 < 80, "75-79", 
+                                                                         ifelse(age_2012 >= 70 & age_2012 < 75, "70-74",
+                                                                         ifelse(age_2012 >= 65 & age_2012 < 70, "65-69",
+                                                                                ifelse(age_2012 >= 60 & age_2012 < 65, "60-64",
+                                                                                       ifelse(age_2012 >= 50 & age_2012 < 60, "50-59", 
+                                                                                              ifelse(age_2012 >= 40 & age_2012 < 50, "40-49", 
+                                                                                                     ifelse(age_2012 >= 30 & age_2012 < 40, "30-39", 
+                                                                                                            ifelse(age_2012 >= 20 & age_2012 < 30, "20-29", 
+                                                                                                                   ifelse(age_2012 >= 10 & age_2012 < 20, "10-19",
+                                                                                                                          ifelse(age_2012 >= 1 & age_2012 < 10, "1-9",
+                                                                                                                                 ifelse(age_2012 < 1, "<1", NA)))))))
+                                                                                       ))))))))
+
+reg1 <- reg1 %>% mutate(AKI_age_group_2012 = ifelse(age_2012 >= 90, "90+",
+                                                    ifelse(age_2012 >= 85 & age_2012 < 90, "85-89",
+                                                           ifelse(age_2012 >= 80 & age_2012 < 85, "80-84",
+                                                                  ifelse(age_2012 >= 75 & age_2012 < 80, "75-79", 
+                                                                         ifelse(age_2012 >= 70 & age_2012 < 75, "70-74",
+                                                                         ifelse(age_2012 >= 65 & age_2012 < 70, "65-69",
+                                                                                ifelse(age_2012 >= 60 & age_2012 < 65, "60-64",
+                                                                                       ifelse(age_2012 >= 50 & age_2012 < 60, "50-59", 
+                                                                                              ifelse(age_2012 >= 40 & age_2012 < 50, "40-49", 
+                                                                                                     ifelse(age_2012 >= 30 & age_2012 < 40, "30-39", 
+                                                                                                            ifelse(age_2012 >= 20 & age_2012 < 30, "20-29", 
+                                                                                                                   ifelse(age_2012 >= 10 & age_2012 < 20, "10-19",
+                                                                                                                          ifelse(age_2012 >= 1 & age_2012 < 10, "1-9",
+                                                                                                                                 ifelse(age_2012 < 1, "<1", NA)))))))
+                                                                                       ))))))))
+
+reg3 <- reg3 %>% mutate(AKI_age_group_2013 = ifelse(age_2013 >= 90, "90+",
+                                                    ifelse(age_2013 >= 85 & age_2013 < 90, "85-89",
+                                                           ifelse(age_2013 >= 80 & age_2013 < 85, "80-84",
+                                                                  ifelse(age_2013 >= 75 & age_2013 < 80, "75-79", 
+                                                                         ifelse(age_2013 >= 70 & age_2013 < 75, "70-74",
+                                                                         ifelse(age_2013 >= 65 & age_2013 < 70, "65-69",
+                                                                                ifelse(age_2013 >= 60 & age_2013 < 65, "60-64",
+                                                                                       ifelse(age_2013 >= 50 & age_2013 < 60, "50-59", 
+                                                                                              ifelse(age_2013 >= 40 & age_2013 < 50, "40-49", 
+                                                                                                     ifelse(age_2013 >= 30 & age_2013 < 40, "30-39", 
+                                                                                                            ifelse(age_2013 >= 20 & age_2013 < 30, "20-29", 
+                                                                                                                   ifelse(age_2013 >= 10 & age_2013 < 20, "10-19",
+                                                                                                                          ifelse(age_2013 >= 1 & age_2013 < 10, "1-9",
+                                                                                                                                 ifelse(age_2013 < 1, "<1", NA)))))))
+                                                                                       ))))))))
+
+reg1 <- reg1 %>% mutate(AKI_age_group_2013 = ifelse(age_2013 >= 90, "90+",
+                                                    ifelse(age_2013 >= 85 & age_2013 < 90, "85-89",
+                                                           ifelse(age_2013 >= 80 & age_2013 < 85, "80-84",
+                                                                  ifelse(age_2013 >= 75 & age_2013 < 80, "75-79", 
+                                                                         ifelse(age_2013 >= 70 & age_2013 < 75, "70-74",
+                                                                         ifelse(age_2013 >= 65 & age_2013 < 70, "65-69",
+                                                                                ifelse(age_2013 >= 60 & age_2013 < 65, "60-64",
+                                                                                       ifelse(age_2013 >= 50 & age_2013 < 60, "50-59", 
+                                                                                              ifelse(age_2013 >= 40 & age_2013 < 50, "40-49", 
+                                                                                                     ifelse(age_2013 >= 30 & age_2013 < 40, "30-39", 
+                                                                                                            ifelse(age_2013 >= 20 & age_2013 < 30, "20-29", 
+                                                                                                                   ifelse(age_2013 >= 10 & age_2013 < 20, "10-19",
+                                                                                                                          ifelse(age_2013 >= 1 & age_2013 < 10, "1-9",
+                                                                                                                                 ifelse(age_2013 < 1, "<1", NA)))))))
+                                                                                       ))))))))
+
+
+reg3 <- reg3 %>% mutate(AKI_age_group_2014 = ifelse(age_2014 >= 90, "90+",
+                                                    ifelse(age_2014 >= 85 & age_2014 < 90, "85-89",
+                                                           ifelse(age_2014 >= 80 & age_2014 < 85, "80-84",
+                                                                  ifelse(age_2014 >= 75 & age_2014 < 80, "75-79", 
+                                                                         ifelse(age_2014 >= 70 & age_2014 < 75, "70-74",
+                                                                         ifelse(age_2014 >= 65 & age_2014 < 70, "65-69",
+                                                                                ifelse(age_2014 >= 60 & age_2014 < 65, "60-64",
+                                                                                       ifelse(age_2014 >= 50 & age_2014 < 60, "50-59", 
+                                                                                              ifelse(age_2014 >= 40 & age_2014 < 50, "40-49", 
+                                                                                                     ifelse(age_2014 >= 30 & age_2014 < 40, "30-39", 
+                                                                                                            ifelse(age_2014 >= 20 & age_2014 < 30, "20-29", 
+                                                                                                                   ifelse(age_2014 >= 10 & age_2014 < 20, "10-19",
+                                                                                                                          ifelse(age_2014 >= 1 & age_2014 < 10, "1-9",
+                                                                                                                                 ifelse(age_2014 < 1, "<1", NA)))))))
+                                                                                       ))))))))
+
+
+reg1 <- reg1 %>% mutate(AKI_age_group_2014 = ifelse(age_2014 >= 90, "90+",
+                                                    ifelse(age_2014 >= 85 & age_2014 < 90, "85-89",
+                                                           ifelse(age_2014 >= 80 & age_2014 < 85, "80-84",
+                                                                  ifelse(age_2014 >= 75 & age_2014 < 80, "75-79", 
+                                                                         ifelse(age_2014 >= 70 & age_2014 < 75, "70-74",
+                                                                         ifelse(age_2014 >= 65 & age_2014 < 70, "65-69",
+                                                                                ifelse(age_2014 >= 60 & age_2014 < 65, "60-64",
+                                                                                       ifelse(age_2014 >= 50 & age_2014 < 60, "50-59", 
+                                                                                              ifelse(age_2014 >= 40 & age_2014 < 50, "40-49", 
+                                                                                                     ifelse(age_2014 >= 30 & age_2014 < 40, "30-39", 
+                                                                                                            ifelse(age_2014 >= 20 & age_2014 < 30, "20-29", 
+                                                                                                                   ifelse(age_2014 >= 10 & age_2014 < 20, "10-19",
+                                                                                                                          ifelse(age_2014 >= 1 & age_2014 < 10, "1-9",
+                                                                                                                                 ifelse(age_2014 < 1, "<1", NA)))))))
+                                                                                       ))))))))
+
+
+
+
+
+person.years.2005 <- (sum(reg1$daysreg_05, na.rm = TRUE) +
+                        sum(reg3$daysreg_05, na.rm = TRUE))/365
+person.years.2006 <- (sum(reg1$daysreg_06, na.rm = TRUE) +
+                        sum(reg3$daysreg_06, na.rm = TRUE))/365
+person.years.2007 <- (sum(reg1$daysreg_07, na.rm = TRUE) +
+                        sum(reg3$daysreg_07, na.rm = TRUE))/365
+person.years.2008 <- (sum(reg1$daysreg_08, na.rm = TRUE) +
+                        sum(reg3$daysreg_08, na.rm = TRUE))/365
+person.years.2009 <- (sum(reg1$daysreg_09, na.rm = TRUE) +
+                        sum(reg3$daysreg_09, na.rm = TRUE))/365
+person.years.2010 <- (sum(reg1$daysreg_10, na.rm = TRUE) +
+                        sum(reg3$daysreg_10, na.rm = TRUE))/365
+person.years.2011 <- (sum(reg1$daysreg_11, na.rm = TRUE) +
+                        sum(reg3$daysreg_11, na.rm = TRUE))/365
+person.years.2012 <- (sum(reg1$daysreg_12, na.rm = TRUE) +
+                        sum(reg3$daysreg_12, na.rm = TRUE))/365
+person.years.2013 <- (sum(reg1$daysreg_13, na.rm = TRUE) +
+                        sum(reg3$daysreg_13, na.rm = TRUE))/365
+person.years.2014 <- (sum(reg1$daysreg_14, na.rm = TRUE) +
+                        sum(reg3$daysreg_14, na.rm = TRUE))/365
+#(sum(reg1$tot_reg, na.rm = TRUE) + sum(reg3$tot_reg, na.rm = TRUE))/365
+
+total.person.years <- c(person.years.2005, person.years.2006, person.years.2007, person.years.2008, person.years.2009, person.years.2010, person.years.2011, person.years.2012, person.years.2013, person.years.2014)
+
+male.person.years.2005 <- (sum(reg1$daysreg_05[which(reg1$sex == "M")], na.rm = TRUE) + sum(reg3$daysreg_05[which(reg3$sex == "M")], na.rm = TRUE))/365
+male.person.years.2006 <- (sum(reg1$daysreg_06[which(reg1$sex == "M")], na.rm = TRUE) + sum(reg3$daysreg_06[which(reg3$sex == "M")], na.rm = TRUE))/365
+male.person.years.2007 <- (sum(reg1$daysreg_07[which(reg1$sex == "M")], na.rm = TRUE) + sum(reg3$daysreg_07[which(reg3$sex == "M")], na.rm = TRUE))/365
+male.person.years.2008 <- (sum(reg1$daysreg_08[which(reg1$sex == "M")], na.rm = TRUE) + sum(reg3$daysreg_08[which(reg3$sex == "M")], na.rm = TRUE))/365
+male.person.years.2009 <- (sum(reg1$daysreg_09[which(reg1$sex == "M")], na.rm = TRUE) + sum(reg3$daysreg_09[which(reg3$sex == "M")], na.rm = TRUE))/365
+male.person.years.2010 <- (sum(reg1$daysreg_10[which(reg1$sex == "M")], na.rm = TRUE) + sum(reg3$daysreg_10[which(reg3$sex == "M")], na.rm = TRUE))/365
+male.person.years.2011 <- (sum(reg1$daysreg_11[which(reg1$sex == "M")], na.rm = TRUE) + sum(reg3$daysreg_11[which(reg3$sex == "M")], na.rm = TRUE))/365
+male.person.years.2012 <- (sum(reg1$daysreg_12[which(reg1$sex == "M")], na.rm = TRUE) + sum(reg3$daysreg_12[which(reg3$sex == "M")], na.rm = TRUE))/365
+male.person.years.2013 <- (sum(reg1$daysreg_13[which(reg1$sex == "M")], na.rm = TRUE) + sum(reg3$daysreg_13[which(reg3$sex == "M")], na.rm = TRUE))/365
+male.person.years.2014 <- (sum(reg1$daysreg_14[which(reg1$sex == "M")], na.rm = TRUE) + sum(reg3$daysreg_14[which(reg3$sex == "M")], na.rm = TRUE))/365
+
+total.male.person.years <- c(male.person.years.2005, male.person.years.2006, male.person.years.2007, male.person.years.2008, male.person.years.2009, male.person.years.2010, male.person.years.2011, male.person.years.2012, male.person.years.2013, male.person.years.2014)
+
+female.person.years.2005 <- (sum(reg1$daysreg_05[which(reg1$sex == "F")], na.rm = TRUE) + sum(reg3$daysreg_05[which(reg3$sex == "F")], na.rm = TRUE))/365
+female.person.years.2006 <- (sum(reg1$daysreg_06[which(reg1$sex == "F")], na.rm = TRUE) + sum(reg3$daysreg_06[which(reg3$sex == "F")], na.rm = TRUE))/365
+female.person.years.2007 <- (sum(reg1$daysreg_07[which(reg1$sex == "F")], na.rm = TRUE) + sum(reg3$daysreg_07[which(reg3$sex == "F")], na.rm = TRUE))/365
+female.person.years.2008 <- (sum(reg1$daysreg_08[which(reg1$sex == "F")], na.rm = TRUE) + sum(reg3$daysreg_08[which(reg3$sex == "F")], na.rm = TRUE))/365
+female.person.years.2009 <- (sum(reg1$daysreg_09[which(reg1$sex == "F")], na.rm = TRUE) + sum(reg3$daysreg_09[which(reg3$sex == "F")], na.rm = TRUE))/365
+female.person.years.2010 <- (sum(reg1$daysreg_10[which(reg1$sex == "F")], na.rm = TRUE) + sum(reg3$daysreg_10[which(reg3$sex == "F")], na.rm = TRUE))/365
+female.person.years.2011 <- (sum(reg1$daysreg_11[which(reg1$sex == "F")], na.rm = TRUE) + sum(reg3$daysreg_11[which(reg3$sex == "F")], na.rm = TRUE))/365
+female.person.years.2012 <- (sum(reg1$daysreg_12[which(reg1$sex == "F")], na.rm = TRUE) + sum(reg3$daysreg_12[which(reg3$sex == "F")], na.rm = TRUE))/365
+female.person.years.2013 <- (sum(reg1$daysreg_13[which(reg1$sex == "F")], na.rm = TRUE) + sum(reg3$daysreg_13[which(reg3$sex == "F")], na.rm = TRUE))/365
+female.person.years.2014 <- (sum(reg1$daysreg_14[which(reg1$sex == "F")], na.rm = TRUE) + sum(reg3$daysreg_14[which(reg3$sex == "F")], na.rm = TRUE))/365
+
+total.female.person.years <- c(female.person.years.2005, female.person.years.2006, female.person.years.2007, female.person.years.2008, female.person.years.2009, female.person.years.2010, female.person.years.2011, female.person.years.2012, female.person.years.2013, female.person.years.2014)
+
+
+```
+
+```{r}
+AKI.data <- read.csv("R:/bcrandles-15-180/Revised-CKD-Analysis/Data/aki2.csv")
+colnames(AKI.data)[c(1, 4)] <- c("studyid", "AKI_date") 
+AKI.data$AKI_date <- as.Date(AKI.data$AKI_date)
+
+AKI.data$AKI_year <- substr(AKI.data$AKI_date, 1, 4)
+AKI.data$AKI_age <- AKI.data$add_age
+
+AKI.data <- AKI.data %>% mutate(AKI_age_group = ifelse(AKI_age >= 90, "90+",
+                                                    ifelse(AKI_age >= 85 & AKI_age < 90, "85-89",
+                                                           ifelse(AKI_age >= 80 & AKI_age < 85, "80-84",
+                                                                  ifelse(AKI_age >= 75 & AKI_age < 80, "75-79", 
+                                                                         ifelse(AKI_age >= 70 & AKI_age < 75, "70-75",
+                                                                         ifelse(AKI_age >= 65 & AKI_age < 70, "65-69",
+                                                                                ifelse(AKI_age >= 60 & AKI_age < 65, "60-64",
+                                                                                       ifelse(AKI_age >= 50 & AKI_age < 60, "50-59", 
+                                                                                              ifelse(AKI_age >= 40 & AKI_age < 50, "40-49", 
+                                                                                                     ifelse(AKI_age >= 30 & AKI_age < 40, "30-39", 
+                                                                                                            ifelse(AKI_age >= 20 & AKI_age < 30, "20-29", 
+                                                                                                                   ifelse(AKI_age >= 10 & AKI_age < 20, "10-19",
+                                                                                                                          ifelse(AKI_age >= 1 & AKI_age < 10, "1-9",
+                                                                                                                                 ifelse(AKI_age < 1, "<1", NA)))))))))))))))
+                                                                                  
+
+num.AKI <- c(length(which(AKI.data$AKI_year == "2005")), length(which(AKI.data$AKI_year == "2006")), length(which(AKI.data$AKI_year == "2007")), length(which(AKI.data$AKI_year == "2008")), length(which(AKI.data$AKI_year == "2009")), length(which(AKI.data$AKI_year == "2010")), length(which(AKI.data$AKI_year == "2011")), length(which(AKI.data$AKI_year == "2012")), length(which(AKI.data$AKI_year == "2013")), length(which(AKI.data$AKI_year == "2014")))
+
+
+incidence <- num.AKI/total.person.years * 100000
+incidence.std.err <- sqrt(num.AKI)/total.person.years * 100000
+
+
+AKI.female <- AKI.data[which(AKI.data$sex == "F"), ]
+AKI.male <- AKI.data[which(AKI.data$sex == "M"), ]
+
+male.num.AKI <- c(length(which(AKI.male$AKI_year == "2005")), length(which(AKI.male$AKI_year == "2006")), length(which(AKI.male$AKI_year == "2007")), length(which(AKI.male$AKI_year == "2008")), length(which(AKI.male$AKI_year == "2009")), length(which(AKI.male$AKI_year == "2010")), length(which(AKI.male$AKI_year == "2011")), length(which(AKI.male$AKI_year == "2012")), length(which(AKI.male$AKI_year == "2013")), length(which(AKI.male$AKI_year == "2014")))
+
+
+male.incidence <- male.num.AKI/total.male.person.years * 100000
+male.incidence.std.err <- sqrt(male.num.AKI)/total.male.person.years * 100000
+
+female.num.AKI <- c(length(which(AKI.female$AKI_year == "2005")), length(which(AKI.female$AKI_year == "2006")), length(which(AKI.female$AKI_year == "2007")), length(which(AKI.female$AKI_year == "2008")), length(which(AKI.female$AKI_year == "2009")), length(which(AKI.female$AKI_year == "2010")), length(which(AKI.female$AKI_year == "2011")), length(which(AKI.female$AKI_year == "2012")), length(which(AKI.female$AKI_year == "2013")), length(which(AKI.female$AKI_year == "2014")))
+
+female.incidence <- female.num.AKI/total.female.person.years * 100000
+
+female.incidence.std.err <- sqrt(female.num.AKI)/total.female.person.years * 100000
+
+incidence.data <- data.frame(overall = incidence, overall_stderr = incidence.std.err, male = male.incidence, male_stderr = male.incidence.std.err, female = female.incidence, female_stderr = female.incidence.std.err)
+rownames(incidence.data) <- c("2005", "2006", "2007", "2008", "2009", "2010", "2011", "2012", "2013", "2014")
+
+
+
+exposed.AKI <- AKI.data[which(AKI.data$studyid %in% panorama.AKI$studyid), ]
+unexposed.AKI <- AKI.data[-which(AKI.data$studyid %in% panorama.AKI$studyid), ]
+
+reg1.exposed <- reg1[which(reg1$studyid %in% panorama.AKI$studyid), ]
+
+exposed.person.years.2005 <- sum(reg1.exposed$daysreg_05,na.rm = TRUE)/365
+exposed.person.years.2006 <- sum(reg1.exposed$daysreg_06,na.rm = TRUE)/365
+exposed.person.years.2007 <- sum(reg1.exposed$daysreg_07,na.rm = TRUE)/365
+exposed.person.years.2008 <- sum(reg1.exposed$daysreg_08,na.rm = TRUE)/365
+exposed.person.years.2009 <- sum(reg1.exposed$daysreg_09,na.rm = TRUE)/365
+exposed.person.years.2010 <- sum(reg1.exposed$daysreg_10,na.rm = TRUE)/365
+exposed.person.years.2011 <- sum(reg1.exposed$daysreg_11,na.rm = TRUE)/365
+exposed.person.years.2012 <- sum(reg1.exposed$daysreg_12,na.rm = TRUE)/365
+exposed.person.years.2013 <- sum(reg1.exposed$daysreg_13,na.rm = TRUE)/365
+exposed.person.years.2014 <- sum(reg1.exposed$daysreg_14,na.rm = TRUE)/365
+
+
+exposed.person.years <- c(exposed.person.years.2005, exposed.person.years.2006, exposed.person.years.2007, exposed.person.years.2008, exposed.person.years.2009, exposed.person.years.2010, exposed.person.years.2011, exposed.person.years.2012, exposed.person.years.2013, exposed.person.years.2014)
+unexposed.person.years <- total.person.years - exposed.person.years
+year <- c("2005", "2006", "2007", "2008", "2009", "2010", "2011", "2012", "2013", "2014")
+exposed.num.AKI <- numeric(10)
+unexposed.num.AKI <- numeric(10)
+for(i in 1:length(exposed.num.AKI)){
+  exposed.num.AKI[i] <- sum(exposed.AKI$AKI_year == year[i])
+  unexposed.num.AKI[i] <- sum(unexposed.AKI$AKI_year == year[i])
+}
+
+exposed.incidence <- exposed.num.AKI/exposed.person.years * 100000
+unexposed.incidence <- unexposed.num.AKI/unexposed.person.years * 100000
+exposed.incidence.std.err <- sqrt(exposed.num.AKI)/exposed.person.years * 100000
+unexposed.incidence.std.err <- sqrt(unexposed.num.AKI)/unexposed.person.years * 100000
+incidence.data <- round(cbind(incidence.data, exposed.incidence, exposed.incidence.std.err, unexposed.incidence, unexposed.incidence.std.err), 2)
+colnames(incidence.data) <- c("Overall", "Overall Std Err", "Male", "Male Std Err", "Female", "Female Std Err", "Exposed", "Exposed Std Err", "Unexposed", "Unexposed Std Err")
+
+knitr::kable(incidence.data, caption = "Incidence per 100,000 person years")
+ 
+```
+
+### Incidence by Age
+
+```{r}
+
+### load study ids for those with causal AKI
+
+#AKI.causal <- read.csv("R:/bcrandles-15-180/Revised-CKD-Analysis/Data/pano_AKI_causal_window_new_jan_2023.csv")[ ,-1]
+
+
+
+unexposed.person.years.AKI.age.group.1 <- (sum(reg3 %>% filter(AKI_age_group_2005 == "<1") %>% select(daysreg_05), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2006 == "<1") %>% select(daysreg_06), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2007 == "<1") %>% select(daysreg_07), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2008 == "<1") %>% select(daysreg_08), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2009 == "<1") %>% select(daysreg_09), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2010 == "<1") %>% select(daysreg_10), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2011 == "<1") %>% select(daysreg_11), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2012 == "<1") %>% select(daysreg_12), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2013 == "<1") %>% select(daysreg_13), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2014 == "<1") %>% select(daysreg_14), na.rm = TRUE))/365 
+
+exposed.person.years.AKI.age.group.1 <- (sum(reg1 %>% filter(AKI_age_group_2005 == "<1") %>% select(daysreg_05), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2006 == "<1") %>% select(daysreg_06), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2007 == "<1") %>% select(daysreg_07), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2008 == "<1") %>% select(daysreg_08), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2009 == "<1") %>% select(daysreg_09), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2010 == "<1") %>% select(daysreg_10), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2011 == "<1") %>% select(daysreg_11), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2012 == "<1") %>% select(daysreg_12), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2013 == "<1") %>% select(daysreg_13), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2014 == "<1") %>% select(daysreg_14), na.rm = TRUE))/365 
+
+person.years.AKI.age.group.1 <- unexposed.person.years.AKI.age.group.1 + exposed.person.years.AKI.age.group.1
+
+unexposed.person.years.AKI.age.group.2 <- (sum(reg3 %>% filter(AKI_age_group_2005 == "1-9") %>% select(daysreg_05), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2006 == "1-9") %>% select(daysreg_06), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2007 == "1-9") %>% select(daysreg_07), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2008 == "1-9") %>% select(daysreg_08), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2009 == "1-9") %>% select(daysreg_09), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2010 == "1-9") %>% select(daysreg_10), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2011 == "1-9") %>% select(daysreg_11), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2012 == "1-9") %>% select(daysreg_12), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2013 == "1-9") %>% select(daysreg_13), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2014 == "1-9") %>% select(daysreg_14), na.rm = TRUE))/365 
+
+exposed.person.years.AKI.age.group.2 <- (sum(reg1 %>% filter(AKI_age_group_2005 == "1-9") %>% select(daysreg_05), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2006 == "1-9") %>% select(daysreg_06), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2007 == "1-9") %>% select(daysreg_07), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2008 == "1-9") %>% select(daysreg_08), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2009 == "1-9") %>% select(daysreg_09), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2010 == "1-9") %>% select(daysreg_10), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2011 == "1-9") %>% select(daysreg_11), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2012 == "1-9") %>% select(daysreg_12), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2013 == "1-9") %>% select(daysreg_13), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2014 == "1-9") %>% select(daysreg_14), na.rm = TRUE))/365 
+
+
+
+unexposed.person.years.AKI.age.group.3 <- (sum(reg3 %>% filter(AKI_age_group_2005 == "10-19") %>% select(daysreg_05), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2006 == "10-19") %>% select(daysreg_06), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2007 == "10-19") %>% select(daysreg_07), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2008 == "10-19") %>% select(daysreg_08), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2009 == "10-19") %>% select(daysreg_09), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2010 == "10-19") %>% select(daysreg_10), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2011 == "10-19") %>% select(daysreg_11), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2012 == "10-19") %>% select(daysreg_12), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2013 == "10-19") %>% select(daysreg_13), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2014 == "10-19") %>% select(daysreg_14), na.rm = TRUE))/365 
+
+exposed.person.years.AKI.age.group.3 <- (sum(reg1 %>% filter(AKI_age_group_2005 == "10-19") %>% select(daysreg_05), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2006 == "10-19") %>% select(daysreg_06), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2007 == "10-19") %>% select(daysreg_07), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2008 == "10-19") %>% select(daysreg_08), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2009 == "10-19") %>% select(daysreg_09), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2010 == "10-19") %>% select(daysreg_10), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2011 == "10-19") %>% select(daysreg_11), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2012 == "10-19") %>% select(daysreg_12), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2013 == "10-19") %>% select(daysreg_13), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2014 == "10-19") %>% select(daysreg_14), na.rm = TRUE))/365 
+
+unexposed.person.years.AKI.age.group.4 <- (sum(reg3 %>% filter(AKI_age_group_2005 == "20-29") %>% select(daysreg_05), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2006 == "20-29") %>% select(daysreg_06), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2007 == "20-29") %>% select(daysreg_07), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2008 == "20-29") %>% select(daysreg_08), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2009 == "20-29") %>% select(daysreg_09), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2010 == "20-29") %>% select(daysreg_10), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2011 == "20-29") %>% select(daysreg_11), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2012 == "20-29") %>% select(daysreg_12), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2013 == "20-29") %>% select(daysreg_13), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2014 == "20-29") %>% select(daysreg_14), na.rm = TRUE))/365 
+
+
+exposed.person.years.AKI.age.group.4 <- (sum(reg1 %>% filter(AKI_age_group_2005 == "20-29") %>% select(daysreg_05), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2006 == "20-29") %>% select(daysreg_06), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2007 == "20-29") %>% select(daysreg_07), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2008 == "20-29") %>% select(daysreg_08), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2009 == "20-29") %>% select(daysreg_09), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2010 == "20-29") %>% select(daysreg_10), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2011 == "20-29") %>% select(daysreg_11), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2012 == "20-29") %>% select(daysreg_12), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2013 == "20-29") %>% select(daysreg_13), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2014 == "20-29") %>% select(daysreg_14), na.rm = TRUE))/365 
+
+unexposed.person.years.AKI.age.group.5 <- (sum(reg3 %>% filter(AKI_age_group_2005 == "30-39") %>% select(daysreg_05), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2006 == "30-39") %>% select(daysreg_06), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2007 == "30-39") %>% select(daysreg_07), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2008 == "30-39") %>% select(daysreg_08), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2009 == "30-39") %>% select(daysreg_09), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2010 == "30-39") %>% select(daysreg_10), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2011 == "30-39") %>% select(daysreg_11), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2012 == "30-39") %>% select(daysreg_12), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2013 == "30-39") %>% select(daysreg_13), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2014 == "30-39") %>% select(daysreg_14), na.rm = TRUE))/365 
+
+exposed.person.years.AKI.age.group.5 <- (sum(reg1 %>% filter(AKI_age_group_2005 == "30-39") %>% select(daysreg_05), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2006 == "30-39") %>% select(daysreg_06), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2007 == "30-39") %>% select(daysreg_07), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2008 == "30-39") %>% select(daysreg_08), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2009 == "30-39") %>% select(daysreg_09), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2010 == "30-39") %>% select(daysreg_10), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2011 == "30-39") %>% select(daysreg_11), na.rm = TRUE) + sum(reg1%>% filter(AKI_age_group_2012 == "30-39") %>% select(daysreg_12), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2013 == "30-39") %>% select(daysreg_13), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2014 == "30-39") %>% select(daysreg_14), na.rm = TRUE))/365 
+
+unexposed.person.years.AKI.age.group.6 <- (sum(reg3 %>% filter(AKI_age_group_2005 == "40-49") %>% select(daysreg_05), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2006 == "40-49") %>% select(daysreg_06), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2007 == "40-49") %>% select(daysreg_07), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2008 == "40-49") %>% select(daysreg_08), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2009 == "40-49") %>% select(daysreg_09), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2010 == "40-49") %>% select(daysreg_10), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2011 == "40-49") %>% select(daysreg_11), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2012 == "40-49") %>% select(daysreg_12), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2013 == "40-49") %>% select(daysreg_13), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2014 == "40-49") %>% select(daysreg_14), na.rm = TRUE))/365 
+
+
+exposed.person.years.AKI.age.group.6 <- (sum(reg1 %>% filter(AKI_age_group_2005 == "40-49") %>% select(daysreg_05), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2006 == "40-49") %>% select(daysreg_06), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2007 == "40-49") %>% select(daysreg_07), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2008 == "40-49") %>% select(daysreg_08), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2009 == "40-49") %>% select(daysreg_09), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2010 == "40-49") %>% select(daysreg_10), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2011 == "40-49") %>% select(daysreg_11), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2012 == "40-49") %>% select(daysreg_12), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2013 == "40-49") %>% select(daysreg_13), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2014 == "40-49") %>% select(daysreg_14), na.rm = TRUE))/365 
+
+unexposed.person.years.AKI.age.group.7 <- (sum(reg3 %>% filter(AKI_age_group_2005 == "50-59") %>% select(daysreg_05), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2006 == "50-59") %>% select(daysreg_06), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2007 == "50-59") %>% select(daysreg_07), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2008 == "50-59") %>% select(daysreg_08), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2009 == "50-59") %>% select(daysreg_09), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2010 == "50-59") %>% select(daysreg_10), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2011 == "50-59") %>% select(daysreg_11), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2012 == "50-59") %>% select(daysreg_12), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2013 == "50-59") %>% select(daysreg_13), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2014 == "50-59") %>% select(daysreg_14), na.rm = TRUE))/365 
+
+exposed.person.years.AKI.age.group.7 <- (sum(reg1 %>% filter(AKI_age_group_2005 == "50-59") %>% select(daysreg_05), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2006 == "50-59") %>% select(daysreg_06), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2007 == "50-59") %>% select(daysreg_07), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2008 == "50-59") %>% select(daysreg_08), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2009 == "50-59") %>% select(daysreg_09), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2010 == "50-59") %>% select(daysreg_10), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2011 == "50-59") %>% select(daysreg_11), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2012 == "50-59") %>% select(daysreg_12), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2013 == "50-59") %>% select(daysreg_13), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2014 == "50-59") %>% select(daysreg_14), na.rm = TRUE))/365 
+
+unexposed.person.years.AKI.age.group.8 <- (sum(reg3 %>% filter(AKI_age_group_2005 == "60-64") %>% select(daysreg_05), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2006 == "60-64") %>% select(daysreg_06), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2007 == "60-64") %>% select(daysreg_07), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2008 == "60-64") %>% select(daysreg_08), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2009 == "60-64") %>% select(daysreg_09), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2010 == "60-64") %>% select(daysreg_10), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2011 == "60-64") %>% select(daysreg_11), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2012 == "60-64") %>% select(daysreg_12), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2013 == "60-64") %>% select(daysreg_13), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2014 == "60-64") %>% select(daysreg_14), na.rm = TRUE))/365 
+
+exposed.person.years.AKI.age.group.8 <- (sum(reg1 %>% filter(AKI_age_group_2005 == "60-64") %>% select(daysreg_05), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2006 == "60-64") %>% select(daysreg_06), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2007 == "60-64") %>% select(daysreg_07), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2008 == "60-64") %>% select(daysreg_08), na.rm = TRUE) + sum(reg1%>% filter(AKI_age_group_2009 == "60-64") %>% select(daysreg_09), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2010 == "60-64") %>% select(daysreg_10), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2011 == "60-64") %>% select(daysreg_11), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2012 == "60-64") %>% select(daysreg_12), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2013 == "60-64") %>% select(daysreg_13), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2014 == "60-64") %>% select(daysreg_14), na.rm = TRUE))/365 
+
+
+
+
+unexposed.person.years.AKI.age.group.9 <- (sum(reg3 %>% filter(AKI_age_group_2005 == "65-69") %>% select(daysreg_05), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2006 == "65-69") %>% select(daysreg_06), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2007 == "65-69") %>% select(daysreg_07), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2008 == "65-69") %>% select(daysreg_08), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2009 == "65-69") %>% select(daysreg_09), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2010 == "65-69") %>% select(daysreg_10), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2011 == "65-69") %>% select(daysreg_11), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2012 == "65-69") %>% select(daysreg_12), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2013 == "65-69") %>% select(daysreg_13), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2014 == "65-69") %>% select(daysreg_14), na.rm = TRUE))/365 
+
+exposed.person.years.AKI.age.group.9 <- (sum(reg1 %>% filter(AKI_age_group_2005 == "65-69") %>% select(daysreg_05), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2006 == "65-69") %>% select(daysreg_06), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2007 == "65-69") %>% select(daysreg_07), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2008 == "65-69") %>% select(daysreg_08), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2009 == "65-69") %>% select(daysreg_09), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2010 == "65-69") %>% select(daysreg_10), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2011 == "65-69") %>% select(daysreg_11), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2012 == "65-69") %>% select(daysreg_12), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2013 == "65-69") %>% select(daysreg_13), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2014 == "65-69") %>% select(daysreg_14), na.rm = TRUE))/365 
+
+unexposed.person.years.AKI.age.group.10 <- (sum(reg3 %>% filter(AKI_age_group_2005 == "70-74") %>% select(daysreg_05), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2006 == "70-74") %>% select(daysreg_06), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2007 == "70-74") %>% select(daysreg_07), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2008 == "70-74") %>% select(daysreg_08), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2009 == "70-74") %>% select(daysreg_09), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2010 == "70-74") %>% select(daysreg_10), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2011 == "70-74") %>% select(daysreg_11), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2012 == "70-74") %>% select(daysreg_12), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2013 == "70-74") %>% select(daysreg_13), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2014 == "70-74") %>% select(daysreg_14), na.rm = TRUE))/365 
+
+exposed.person.years.AKI.age.group.10 <- (sum(reg1%>% filter(AKI_age_group_2005 == "70-74") %>% select(daysreg_05), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2006 == "70-74") %>% select(daysreg_06), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2007 == "70-74") %>% select(daysreg_07), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2008 == "70-74") %>% select(daysreg_08), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2009 == "70-74") %>% select(daysreg_09), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2010 == "70-74") %>% select(daysreg_10), na.rm = TRUE) + sum(reg1%>% filter(AKI_age_group_2011 == "70-74") %>% select(daysreg_11), na.rm = TRUE) + sum(reg1%>% filter(AKI_age_group_2012 == "70-74") %>% select(daysreg_12), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2013 == "70-74") %>% select(daysreg_13), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2014 == "70-74") %>% select(daysreg_14), na.rm = TRUE))/365 
+
+
+unexposed.person.years.AKI.age.group.11 <- (sum(reg3 %>% filter(AKI_age_group_2005 == "75-79") %>% select(daysreg_05), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2006 == "75-79") %>% select(daysreg_06), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2007 == "75-79") %>% select(daysreg_07), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2008 == "75-79") %>% select(daysreg_08), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2009 == "75-79") %>% select(daysreg_09), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2010 == "75-79") %>% select(daysreg_10), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2011 == "75-79") %>% select(daysreg_11), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2012 == "75-79") %>% select(daysreg_12), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2013 == "75-79") %>% select(daysreg_13), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2014 == "75-79") %>% select(daysreg_14), na.rm = TRUE))/365 
+
+
+
+exposed.person.years.AKI.age.group.11 <- (sum(reg1 %>% filter(AKI_age_group_2005 == "75-79") %>% select(daysreg_05), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2006 == "75-79") %>% select(daysreg_06), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2007 == "75-79") %>% select(daysreg_07), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2008 == "75-79") %>% select(daysreg_08), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2009 == "75-79") %>% select(daysreg_09), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2010 == "75-79") %>% select(daysreg_10), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2011 == "75-79") %>% select(daysreg_11), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2012 == "75-79") %>% select(daysreg_12), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2013 == "75-79") %>% select(daysreg_13), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2014 == "75-79") %>% select(daysreg_14), na.rm = TRUE))/365 
+
+unexposed.person.years.AKI.age.group.12 <- (sum(reg3 %>% filter(AKI_age_group_2005 == "80-84") %>% select(daysreg_05), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2006 == "80-84") %>% select(daysreg_06), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2007 == "80-84") %>% select(daysreg_07), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2008 == "80-84") %>% select(daysreg_08), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2009 == "80-84") %>% select(daysreg_09), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2010 == "80-84") %>% select(daysreg_10), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2011 == "80-84") %>% select(daysreg_11), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2012 == "80-84") %>% select(daysreg_12), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2013 == "80-84") %>% select(daysreg_13), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2014 == "80-84") %>% select(daysreg_14), na.rm = TRUE))/365 
+
+exposed.person.years.AKI.age.group.12 <- (sum(reg1 %>% filter(AKI_age_group_2005 == "80-84") %>% select(daysreg_05), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2006 == "80-84") %>% select(daysreg_06), na.rm = TRUE) + sum(reg1%>% filter(AKI_age_group_2007 == "80-84") %>% select(daysreg_07), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2008 == "80-84") %>% select(daysreg_08), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2009 == "80-84") %>% select(daysreg_09), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2010 == "80-84") %>% select(daysreg_10), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2011 == "80-84") %>% select(daysreg_11), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2012 == "80-84") %>% select(daysreg_12), na.rm = TRUE) + sum(reg1%>% filter(AKI_age_group_2013 == "80-84") %>% select(daysreg_13), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2014 == "80-84") %>% select(daysreg_14), na.rm = TRUE))/365 
+
+unexposed.person.years.AKI.age.group.13 <- (sum(reg3 %>% filter(AKI_age_group_2005 == "85-89") %>% select(daysreg_05), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2006 == "85-89") %>% select(daysreg_06), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2007 == "85-89") %>% select(daysreg_07), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2008 == "85-89") %>% select(daysreg_08), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2009 == "85-89") %>% select(daysreg_09), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2010 == "85-89") %>% select(daysreg_10), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2011 == "85-89") %>% select(daysreg_11), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2012 == "85-89") %>% select(daysreg_12), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2013 == "85-89") %>% select(daysreg_13), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2014 == "85-89") %>% select(daysreg_14), na.rm = TRUE))/365 
+
+exposed.person.years.AKI.age.group.13 <- (sum(reg1 %>% filter(AKI_age_group_2005 == "85-89") %>% select(daysreg_05), na.rm = TRUE) + sum(reg1  %>% filter(AKI_age_group_2006 == "85-89") %>% select(daysreg_06), na.rm = TRUE) + sum(reg1  %>% filter(AKI_age_group_2007 == "85-89") %>% select(daysreg_07), na.rm = TRUE) + sum(reg1  %>% filter(AKI_age_group_2008 == "85-89") %>% select(daysreg_08), na.rm = TRUE) + sum(reg1  %>% filter(AKI_age_group_2009 == "85-89") %>% select(daysreg_09), na.rm = TRUE) + sum(reg1  %>% filter(AKI_age_group_2010 == "85-89") %>% select(daysreg_10), na.rm = TRUE) + sum(reg1  %>% filter(AKI_age_group_2011 == "85-89") %>% select(daysreg_11), na.rm = TRUE) + sum(reg1  %>% filter(AKI_age_group_2012 == "85-89") %>% select(daysreg_12), na.rm = TRUE) + sum(reg1  %>% filter(AKI_age_group_2013 == "85-89") %>% select(daysreg_13), na.rm = TRUE) + sum(reg1  %>% filter(AKI_age_group_2014 == "85-89") %>% select(daysreg_14), na.rm = TRUE))/365 
+
+unexposed.person.years.AKI.age.group.14 <- (sum(reg3 %>% filter(AKI_age_group_2005 == "90+") %>% select(daysreg_05), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2006 == "90+") %>% select(daysreg_06), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2007 == "90+") %>% select(daysreg_07), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2008 == "90+") %>% select(daysreg_08), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2009 == "90+") %>% select(daysreg_09), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2010 == "90+") %>% select(daysreg_10), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2011 == "90+") %>% select(daysreg_11), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2012 == "90+") %>% select(daysreg_12), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2013 == "90+") %>% select(daysreg_13), na.rm = TRUE) + sum(reg3 %>% filter(AKI_age_group_2014 == "90+") %>% select(daysreg_14), na.rm = TRUE))/365 
+
+exposed.person.years.AKI.age.group.14 <- (sum(reg1 %>% filter(AKI_age_group_2005 == "90+") %>% select(daysreg_05), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2006 == "90+") %>% select(daysreg_06), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2007 == "90+") %>% select(daysreg_07), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2008 == "90+") %>% select(daysreg_08), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2009 == "90+") %>% select(daysreg_09), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2010 == "90+") %>% select(daysreg_10), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2011 == "90+") %>% select(daysreg_11), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2012 == "90+") %>% select(daysreg_12), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2013 == "90+") %>% select(daysreg_13), na.rm = TRUE) + sum(reg1 %>% filter(AKI_age_group_2014 == "90+") %>% select(daysreg_14), na.rm = TRUE))/365 
+
+
+unexposed.person.years.AKI.age.groups <- c(unexposed.person.years.AKI.age.group.1, unexposed.person.years.AKI.age.group.2, unexposed.person.years.AKI.age.group.3, unexposed.person.years.AKI.age.group.4, unexposed.person.years.AKI.age.group.5, unexposed.person.years.AKI.age.group.6, unexposed.person.years.AKI.age.group.7, unexposed.person.years.AKI.age.group.8, unexposed.person.years.AKI.age.group.9, unexposed.person.years.AKI.age.group.10, unexposed.person.years.AKI.age.group.11, unexposed.person.years.AKI.age.group.12, unexposed.person.years.AKI.age.group.13, unexposed.person.years.AKI.age.group.14)
+
+
+exposed.person.years.AKI.age.groups <- c(exposed.person.years.AKI.age.group.1, exposed.person.years.AKI.age.group.2, exposed.person.years.AKI.age.group.3, exposed.person.years.AKI.age.group.4, exposed.person.years.AKI.age.group.5, exposed.person.years.AKI.age.group.6, exposed.person.years.AKI.age.group.7, exposed.person.years.AKI.age.group.8, exposed.person.years.AKI.age.group.9, exposed.person.years.AKI.age.group.10, exposed.person.years.AKI.age.group.11, exposed.person.years.AKI.age.group.12, exposed.person.years.AKI.age.group.13, exposed.person.years.AKI.age.group.14)
+
+
+person.years.AKI.age.groups <- unexposed.person.years.AKI.age.groups + exposed.person.years.AKI.age.groups 
+
+
+# unexposed.AKI.data <- AKI.data %>% filter(!(studyid %in% panorama$studyid))
+# exposed.AKI.data.causal <- AKI.data %>% filter(studyid %in% AKI.causal$studyid)
+# 
+# 
+# unexposed.num.AKI.age.groups <- data.frame(table(unexposed.AKI.data$AKI_age_group))$Freq
+# exposed.num.AKI.age.groups <- c(0, data.frame(table(exposed.AKI.data.causal$AKI_age_group))$Freq)
+# 
+# 
+# unexposed.AKI.incidence.age.groups <- unname(unexposed.num.AKI.age.groups/unexposed.person.years.AKI.age.groups * 100000)
+# exposed.AKI.incidence.age.groups <- unname(exposed.num.AKI.age.groups/exposed.person.years.AKI.age.groups * 100000)
+
+num.AKI.age.groups <- data.frame(table(AKI.data$AKI_age_group))$Freq
+
+AKI.incidence.age.groups <- round(unname(num.AKI.age.groups/ person.years.AKI.age.groups * 100000), 3)
+
+# unexposed.AKI.incidence.age.groups.std.err <- unname(sqrt(unexposed.num.AKI.age.groups)/unexposed.person.years.AKI.age.groups * 100000)
+# exposed.AKI.incidence.age.groups.std.err <- unname(sqrt(exposed.num.AKI.age.groups)/exposed.person.years.AKI.age.groups * 100000)
+
+AKI.incidence.age.groups.std.err <- round(unname(sqrt(num.AKI.age.groups)/person.years.AKI.age.groups * 10000), 3)
+
+#names(table(AKI.data$AKI_age_group))
+
+# AKI.age.incidence <- data.frame(Age_Group = names(table(AKI.data$AKI_age_group)), Unexposed_Incidence = unexposed.AKI.incidence.age.groups, Unexposed_Std_Err = unexposed.AKI.incidence.age.groups.std.err, Exposed_Incidence = exposed.AKI.incidence.age.groups, Exposed_Std_Err = exposed.AKI.incidence.age.groups.std.err)
+
+
+AKI.age.incidence <- data.frame(Age_Group = names(table(AKI.data$AKI_age_group)), Incidence = AKI.incidence.age.groups, Std_Err = AKI.incidence.age.groups.std.err)
+knitr::kable(AKI.age.incidence)
+
+```
+

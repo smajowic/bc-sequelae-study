@@ -1,0 +1,78 @@
+---
+title: "IBS Main Survival Analysis"
+output: word_document
+knit: (function(inputFile, encoding) { rmarkdown::render(inputFile, encoding = encoding, output_file = file.path("R:/bcrandles-15-180/Gastro/Gastro-V2/Results", format(Sys.time(), "%d-%m-%Y %Hh%Mm%Ss IBS Main Survival Analysis V2.docx")))})
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, cache = FALSE, cache.lazy = FALSE)
+knitr::opts_knit$set(root.dir = "R:/bcrandles-15-180/Gastro/Gastro-V2/")
+### Set working directory for all analyses 
+```
+
+```{r }
+### Purpose: run main survival model for IBS
+###          JULY REVISIONS: STRICT PERIOD 2008-2014 I.E., REMOVE CHILDREN WITH IBS IN THE YEARS 2003-2007
+###          REVISION AUGUST 2023: REMOVE VISITS WITH SERVUNITS <= 0
+### R version: 4.0.5
+### Author: Bryn Crandles
+### Date: August 2023
+
+rm(list = ls())
+library(survival)
+library(ggplot2)
+library(ggpubr)
+library(survminer)
+library(gtsummary)
+
+IBS.surv.data <- readr::read_csv("Data/21-08-2023 13h57m13s IBS Main Survival Data V2.csv")
+
+
+
+
+# table(IBS.surv.data$sex)
+# any(IBS.surv.data$start > IBS.surv.data$stop)
+# any(IBS.surv.data$start >= IBS.surv.data$stop)
+# any(IBS.surv.data$start < 0)
+# length(which(IBS.surv.data$start < 0))
+# length(which(IBS.surv.data$stop < 0))
+
+
+IBS.surv.data$start2 <- IBS.surv.data$start
+IBS.surv.data$start2[which(IBS.surv.data$start2 < 0)] <- 0
+IBS.surv.data$stop2 <- IBS.surv.data$stop
+IBS.surv.data$stop2[which(IBS.surv.data$stop2 < 0)] <- 0
+# 
+# length(which(IBS.surv.data$start2 == IBS.surv.data$stop2))
+# length(which(IBS.surv.data$stop2 == 0))
+# 
+
+
+IBS.surv.data.2 <- IBS.surv.data[which(IBS.surv.data$sex == "M" | IBS.surv.data$sex == "F"), ]
+IBS.surv.data.3 <- IBS.surv.data.2[which(IBS.surv.data.2$start2 < IBS.surv.data.2$stop2), ]
+
+
+IBS.surv.data.3$exp <- as.factor(IBS.surv.data.3$exp)
+
+IBS.surv.data.3$sex <- as.factor(IBS.surv.data.3$sex)
+IBS.surv.data.3$sex <- relevel(IBS.surv.data.3$sex, ref = "M")
+IBS.surv.data.3$income_band <- as.factor(IBS.surv.data.3$income_band)
+IBS.surv.data.3$CCI <- as.factor(IBS.surv.data.3$CCI)
+
+
+```
+
+
+
+```{r}
+# with negative start times removed
+IBS.main.reg.2 <- coxph(Surv(start2, stop2, status) ~ (exp) + (sex) + (income_band) + (CCI), data = IBS.surv.data.3, cluster = studyid, control = coxph.control(timefix = F)) %>% 
+  gtsummary::tbl_regression(exp = TRUE)
+
+
+IBS.main.reg.2
+
+#gt::gtsave(as_gt(IBS.main.reg.2), filename = "Data/IBS_main_surv_results_")
+
+```
+

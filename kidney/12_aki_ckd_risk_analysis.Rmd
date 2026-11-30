@@ -1,0 +1,151 @@
+---
+title: "AKI Risk Analysis"
+output: word_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE)
+```
+
+Research question: Does prior CKD before first foodborne infection (FBI) increase the risk of AKI in the 0-90 days after FBI?
+
+- Use model with covariate for prior CKD only, and a separate model adjusting for age at first FBI and sex
+
+
+### Model without age and sex 
+
+```{r}
+### Does prior CKD before first foodborne infection (FBI) increase the risk of AKI in the 0-90 days after FBI?
+### people with foodborne infections
+### consider only first infection 
+### Author: Bryn Crandles
+### R version: 4.0.5
+### Date: Feb 2023
+
+rm(list = ls())
+
+setwd("R:/bcrandles-15-180/Revised-CKD-Analysis/")
+
+### load kidney timeline data from "Make_Kidney_Timeline_Data_Set_Jan_2023.R"
+kidney.timeline <- read.csv("Data/kidney_timeline_new_definitions_jan_2023.csv")[ , -1]
+
+### load people with causal AKI
+AKI.causal.timeline <- read.csv("Data/pano_AKI_causal_window_new_jan_2023.csv")[ , -1]
+#AKI.causal.timeline$AKI_causal
+#AKI.causal.timeline$FBI_causal
+#AKI.causal.timeline$FBI_date
+
+num.FBI <- apply(AKI.causal.timeline[ , 3:16], 1, function(x){sum(grepl("FBI", x))})
+#table(num.FBI)
+
+### CKD date
+CKD.date.col <- apply(AKI.causal.timeline, 1, function(x){which(grepl("CKD", x)) + 14})
+FBI1.date.col <- apply(AKI.causal.timeline, 1, function(x){which(grepl("FBI1", x))[1] + 14})
+
+AKI.causal.timeline$time_from_FBI1_to_CKD <- NA
+for(i in 1:nrow(AKI.causal.timeline)){
+  AKI.causal.timeline$time_from_FBI1_to_CKD[i] <- ifelse(length(CKD.date.col[[i]]) == 0, NA, as.Date(AKI.causal.timeline[i, CKD.date.col[[i]]]) - as.Date(AKI.causal.timeline[i, FBI1.date.col[i]]))
+}
+
+
+AKI.first.infection.causal.timeline <- AKI.causal.timeline[which(AKI.causal.timeline$FBI_causal == "FBI1"), ]
+
+AKI.first.infection.not.causal.timeline <- AKI.causal.timeline[-which(AKI.causal.timeline$FBI_causal == "FBI1"), ]
+
+AKI.first.infection.causal.timeline$prior_CKD <- ifelse(AKI.first.infection.causal.timeline$time_from_FBI1_to_CKD > 0 | is.na(AKI.first.infection.causal.timeline$time_from_FBI1_to_CKD), 0, 1)
+#sum(AKI.first.infection.causal.timeline$prior_CKD)
+
+
+
+AKI.first.infection.causal.timeline$prior_CKD <- ifelse(AKI.first.infection.causal.timeline$time_from_FBI1_to_CKD > 0 | is.na(AKI.first.infection.causal.timeline$time_from_FBI1_to_CKD), 0, 1)
+#sum(AKI.first.infection.causal.timeline$prior_CKD)
+
+AKI.first.infection.not.causal.timeline$prior_CKD <- ifelse(AKI.first.infection.not.causal.timeline$time_from_FBI1_to_CKD > 0 | is.na(AKI.first.infection.not.causal.timeline$time_from_FBI1_to_CKD), 0, 1)
+#sum(AKI.first.infection.not.causal.timeline$prior_CKD)
+
+
+
+
+AKI.causal.reg.df.1 <- data.frame(studyid = AKI.first.infection.causal.timeline$studyid, prior_CKD = AKI.first.infection.causal.timeline$prior_CKD, causal_AKI = 1, age = AKI.first.infection.causal.timeline$FBI1_age, sex = AKI.first.infection.causal.timeline$sex)
+AKI.causal.reg.df.2 <- data.frame(studyid = AKI.first.infection.not.causal.timeline$studyid, prior_CKD = AKI.first.infection.not.causal.timeline$prior_CKD, causal_AKI = 0, age = AKI.first.infection.not.causal.timeline$FBI1_age, sex = AKI.first.infection.not.causal.timeline$sex)
+AKI.causal.reg.df <- rbind(AKI.causal.reg.df.1, AKI.causal.reg.df.2)
+#AKI.causal.reg.df$age
+
+#AKI.causal.reg.df$sex
+
+### people without causal AKI
+no.causal.AKI.timeline <- kidney.timeline[-which(kidney.timeline$studyid %in% AKI.causal.timeline$studyid), ]
+
+
+no.causal.AKI.timeline.without.CKD <- no.causal.AKI.timeline[-which(apply(no.causal.AKI.timeline, 1, function(x){any(grepl("CKD",x))})), ]
+no.causal.AKI.or.CKD.df <- data.frame(studyid = no.causal.AKI.timeline.without.CKD$studyid, prior_CKD = 0, causal_AKI = 0, age = no.causal.AKI.timeline.without.CKD$FBI1_age, sex = no.causal.AKI.timeline.without.CKD$sex)
+
+
+no.causal.AKI.timeline.with.CKD <- no.causal.AKI.timeline[which(apply(no.causal.AKI.timeline, 1, function(x){any(grepl("CKD",x))})), ]
+
+CKD.date.col <- apply(no.causal.AKI.timeline.with.CKD, 1, function(x){which(grepl("CKD", x)) + 14})
+FBI1.date.col <- apply(no.causal.AKI.timeline.with.CKD, 1, function(x){which(grepl("FBI1", x)) + 14})
+
+### first do first FBI
+no.causal.AKI.timeline.with.CKD$time_from_FBI1_to_CKD <- NA
+
+for(i in 1:nrow(no.causal.AKI.timeline.with.CKD)){
+  no.causal.AKI.timeline.with.CKD$time_from_FBI1_to_CKD[i] <- as.Date(no.causal.AKI.timeline.with.CKD[i, CKD.date.col[i]]) - as.Date(no.causal.AKI.timeline.with.CKD[i, FBI1.date.col[i]])
+}
+
+no.causal.AKI.timeline.with.CKD$prior_CKD <- ifelse(no.causal.AKI.timeline.with.CKD$time_from_FBI1_to_CKD > 0 | is.na(no.causal.AKI.timeline.with.CKD$time_from_FBI1_to_CKD), 0, 1)
+
+
+no.causal.AKI.CKD.df <- data.frame(studyid = no.causal.AKI.timeline.with.CKD$studyid, prior_CKD = no.causal.AKI.timeline.with.CKD$prior_CKD, causal_AKI = 0, age = no.causal.AKI.timeline.with.CKD$FBI1_age, sex = no.causal.AKI.timeline.with.CKD$sex)
+
+
+AKI.CKD.reg.df <- rbind(AKI.causal.reg.df, no.causal.AKI.or.CKD.df, no.causal.AKI.CKD.df)
+
+reg1 <- glm(causal_AKI ~ prior_CKD, data = AKI.CKD.reg.df, family = binomial(link = "logit"))
+summary(reg1)
+
+beta1.hat <- reg1$coefficients[[2]]
+beta1.se <- summary(reg1)$coefficients[2, 2]
+beta1.CI <- c(-1, 1)*qnorm(0.975)*beta1.se + beta1.hat
+OR.prior.CKD.est <- round(exp(beta1.hat), 4)
+OR.prior.CKD.CI <- round(exp(beta1.CI), 4)
+
+
+```
+
+The estimated coefficient for the effect of prior CKD on AKI risk in the 0-90 days after first FBI is $\hat{\beta}_1=$ `r round(beta1.hat, 4)` with $p < 2 \times 10^{-16}$. This leads to the odds ratio `r round(OR.prior.CKD.est, 4)` with 95\% confidence interval (`r OR.prior.CKD.CI[1]`, `r OR.prior.CKD.CI[2]`).
+
+
+### Model including age and sex
+
+```{r}
+reg2 <- glm(causal_AKI ~ prior_CKD + age + sex, data = AKI.CKD.reg.df, family = binomial(link = "logit"))
+summary(reg2)
+
+
+beta1.hat <- reg2$coefficients[[2]]
+beta2.hat <- reg2$coefficients[[3]]
+beta3.hat <- reg2$coefficients[[4]]
+beta1.se <- summary(reg2)$coefficients[2, 2]
+beta2.se <- summary(reg2)$coefficients[3, 2]
+beta3.se <- summary(reg2)$coefficients[4, 2]
+
+beta1.CI <- c(-1, 1)*qnorm(0.975)*beta1.se + beta1.hat
+OR.prior.CKD.est <- round(exp(beta1.hat), 4)
+OR.prior.CKD.CI <- round(exp(beta1.CI), 4)
+
+beta2.CI <- c(-1, 1)*qnorm(0.975)*beta2.se + beta2.hat
+OR.age.est <- round(exp(beta2.hat), 4)
+OR.age.CI <- round(exp(beta2.CI), 4)
+
+beta3.CI <- c(-1, 1)*qnorm(0.975)*beta3.se + beta3.hat
+OR.sex.est <- round(exp(beta3.hat), 4)
+OR.sex.CI <- round(exp(beta3.CI), 4)
+```
+
+The estimated coefficient for the effect of prior CKD on AKI risk in the 0-90 days after first FBI is $\hat{\beta}_1=$ `r round(beta1.hat, 4)` with $p = 4.86 \times 10^{-15}$. This leads to the odds ratio `r round(OR.prior.CKD.est, 4)` with 95\% confidence interval (`r OR.prior.CKD.CI[1]`, `r OR.prior.CKD.CI[2]`).
+
+The estimated coefficient for the effect of age at first FBI on AKI risk in the 0-90 days after first FBI is $\hat{\beta}_2=$ `r round(beta2.hat, 4)` with $p < 2 \times 10^{-16}$. This leads to the odds ratio `r round(OR.age.est, 4)` with 95\% confidence interval (`r OR.age.CI[1]`, `r OR.age.CI[2]`).
+
+The estimated coefficient for the effect of sex on AKI risk in the 0-90 days after FBI is $\hat{\beta}_3=$ `r round(beta3.hat, 4)`, which is statistically significant with $p = 0.007$ . This leads to the odds ratio `r round(OR.sex.est, 4)` with 95\% confidence interval (`r OR.sex.CI[1]`, `r OR.sex.CI[2]`).
+

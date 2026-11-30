@@ -1,0 +1,81 @@
+---
+title: "IBS PAFs with Adjusted RRs using HRs"
+output: word_document
+date: "`r format(Sys.time(), '%B %d, %Y')`"
+knit: (function(inputFile, encoding) { rmarkdown::render(inputFile, encoding = encoding, output_file = file.path("R:/bcrandles-15-180/Gastro/Gastro-V2/Results", format(Sys.time(), "%d-%m-%Y %Hh%Mm%Ss IBS PAFs V2.docx")))})
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE, cache = FALSE, cache.lazy = FALSE)
+knitr::opts_knit$set(root.dir = "R:/bcrandles-15-180/Gastro/Gastro-V2/")
+### Set working directory for all analyses
+```
+
+
+```{r}
+### Purpose: compute PAFs for IBS using adjusted HRs
+###         REVISION AUGUST 2023: REMOVE VISITS WITH SERVUNITS <= 0
+###         Divided into 13 exposures + potential exposures
+### Author: Bryn Crandles
+### R version: 4.0.5
+### Date: August 2023
+
+
+### calculate prevalence of exposed among IBS cases
+library(dplyr)
+IBS <- read.csv("Data/19-08-2023 17h13m43s IBS Revised Wash In Years 2008-2014 V3.csv")
+
+IBS.causal <- read.csv("Data/20-08-2023 18h43m20s Causal IBS Timeline.csv")
+panorama <- read.csv("R:/bcrandles-15-180/Data-Transfers/Panorama/panorama_final.csv")
+panorama.IBS <- left_join(IBS, panorama, by = "studyid") %>% filter(!is.na(SURV_CONDITION))
+
+FBI1.causal <- IBS.causal$FBI1
+FBI2.causal <- IBS.causal$FBI2[which(IBS.causal$time_from_FBI2_to_IBS >= 365.25/2)]
+FBI3.causal <- IBS.causal$FBI3[which(IBS.causal$time_from_FBI3_to_IBS >= 365.25/2)]
+FBI4.causal <- IBS.causal$FBI4[which(IBS.causal$time_from_FBI4_to_IBS >= 365.25/2)]
+FBI5.causal <- IBS.causal$FBI5[which(IBS.causal$time_from_FBI5_to_IBS >= 365.25/2)]
+
+FBI.causal <- c(FBI1.causal, FBI2.causal, FBI3.causal, FBI4.causal, FBI5.causal) 
+
+
+panorama.IBS.count <- data.frame(table(FBI.causal)) %>% rename(SURV_CONDITION = FBI.causal, n_IBS_and_FBI = Freq) %>% mutate(prop_IBS = n_IBS_and_FBI/nrow(IBS))
+#str(panorama.IBD.count)
+panorama.IBS.count$SURV_CONDITION <- as.character(panorama.IBS.count$SURV_CONDITION)
+
+# panorama.IBS.count <- panorama.IBS %>% group_by(SURV_CONDITION) %>% summarise(n_IBS_FBI = n_distinct(studyid))
+# panorama.IBS.count <- panorama.IBS.count %>% mutate(prop_IBS = n_IBS_FBI/nrow(IBS))
+
+
+### add potexp
+potexp <- read.csv("R:/bcrandles-15-180/FBI-Manuscript/Revised-ICD-9-Codes/Data/potexp_new_2023-06-14.csv")
+potexp <- potexp %>% filter(!(studyid %in% IBS.causal$studyid))
+potexp.IBS <- left_join(IBS, potexp, by = "studyid") %>% filter(!is.na(date)) 
+
+potexp.IBS$time_from_potexp_to_IBS <- as.Date(potexp.IBS$IBS_date) - as.Date(potexp.IBS$date)
+potexp.IBS <- potexp.IBS[which(potexp.IBS$time_from_potexp_to_IBS >= 365.25/2), ] #%>% filter(!duplicated(studyid))
+potexp.IBS.2 <- potexp.IBS %>% filter(!duplicated(studyid))
+
+potexp.IBS.count <- data.frame(SURV_CONDITION = "Potential Exposure", n_IBS_and_FBI = nrow(potexp.IBS.2), prop_IBS = nrow(potexp.IBS.2)/nrow(IBS))
+
+### HRs from model output (IBS_Survival_Model_for_PAF.Rmd) 
+IBS.HR <- data.frame(SURV_CONDITION = c(panorama.IBS.count$SURV_CONDITION, "Potential Exposure"))
+IBS.HR <- IBS.HR %>% mutate(HR = c(2.42, 2.48, 2.40, 1.76, 2.50, 1.39, 0.59, 3.05, 2.58, 0.8, 4.18, 4.89, 4.68))
+
+IBS.PAF.df <- left_join(rbind(panorama.IBS.count, potexp.IBS.count), IBS.HR, by = "SURV_CONDITION")
+IBS.PAF.df <- IBS.PAF.df %>% mutate(PAF = paste0(round(prop_IBS * (1 - 1/HR) * 100, 3), "%")) 
+
+
+IBS.PAF.df$masked_PAF <- IBS.PAF.df$PAF
+mask.ind <- which(IBS.PAF.df$n_IBS_and_FBI <= 5 & IBS.PAF.df$n_IBS_and_FBI >= 1)
+IBS.PAF.df$masked_PAF[mask.ind] <- paste0(round((1/nrow(IBS)) * (1 - 1/IBS.PAF.df$HR[mask.ind]) * 100, 3), " to ", round((5/nrow(IBS)) * (1 - 1/IBS.PAF.df$HR[mask.ind]) * 100, 3), "%")
+mask.ind.HR <- which(IBS.PAF.df$HR == 0)
+IBS.PAF.df$masked_PAF[mask.ind.HR] <- "-"
+IBS.PAF.df.2 <- IBS.PAF.df %>% select(SURV_CONDITION, PAF = masked_PAF) 
+
+
+knitr::kable(IBS.PAF.df.2)
+
+#knitr::kable(IBS.PAF.df)
+```
+
+

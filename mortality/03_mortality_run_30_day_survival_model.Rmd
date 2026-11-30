@@ -1,0 +1,74 @@
+---
+title: "Mortality After 30 Days Survival Analysis"
+output: word_document
+knit: (function(inputFile, encoding) { rmarkdown::render(inputFile, encoding = encoding, output_file = file.path("R:/bcrandles-15-180/Mortality/Results", format(Sys.time(), "%d-%m-%Y %Hh%Mm%Ss Mortality after 30 days Survival Analysis.docx")))})
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE, cache = FALSE, cache.lazy = FALSE)
+knitr::opts_knit$set(root.dir = "R:/bcrandles-15-180/Mortality/")
+### Set working directory for all analyses
+```
+
+```{r }
+### Purpose: run survival model for 30 day mortality
+### Any of those with 13 FBIs vs. pure unexposed inviduals (no FBI and no potential exposures)
+### Author: Bryn Crandles
+### R version: 4.0.5
+### Date: Aug 2023
+
+rm(list = ls())
+library(survival)
+library(ggplot2)
+library(ggpubr)
+library(survminer)
+library(gtsummary)
+
+death.surv.data <- readr::read_csv("Data/17-08-2023 07h18m28s Mortality After 30 Days Survival Data.csv")
+
+
+
+
+
+death.surv.data$start2 <- death.surv.data$start
+death.surv.data$start2[which(death.surv.data$start2 < 0)] <- 0
+death.surv.data$stop2 <- death.surv.data$stop
+death.surv.data$stop2[which(death.surv.data$stop2 < 0)] <- 0
+# 
+# length(which(death.surv.data$start2 == death.surv.data$stop2))
+# length(which(death.surv.data$stop2 == 0))
+# 
+
+
+death.surv.data.2 <- death.surv.data[which(death.surv.data$sex == "M" | death.surv.data$sex == "F"), ]
+death.surv.data.3 <- death.surv.data.2[which(death.surv.data.2$start2 < death.surv.data.2$stop2), ]
+
+
+death.surv.data.3$exp <- as.factor(death.surv.data.3$exp)
+
+death.surv.data.3$sex <- as.factor(death.surv.data.3$sex)
+#death.surv.data.3$sex <- relevel(death.surv.data.3$sex, ref = "M")
+death.surv.data.3$income_band <- as.factor(death.surv.data.3$income_band)
+death.surv.data.3$CCI <- as.factor(death.surv.data.3$CCI)
+
+#table(death.surv.data.3$sex)
+# death.main.reg <- coxph(Surv(start, stop, status) ~ factor(exp) + factor(sex) + factor(income_band) + factor(CCI), data = death.surv.data.2, cluster = studyid, control = coxph.control(timefix = F)) %>% 
+#   gtsummary::tbl_regression(exp = TRUE)
+
+
+# gt::gtsave(death_gt(death.main.reg), filename = "death_main_surv_results_March_28.html")
+```
+
+
+
+```{r}
+# with negative start times removed
+death.main.reg.2 <- coxph(Surv(start2, stop2, status) ~ (exp) + (sex) + (income_band) + (CCI), data = death.surv.data.3, cluster = studyid, control = coxph.control(timefix = F)) %>% 
+  gtsummary::tbl_regression(exp = TRUE)
+
+
+death.main.reg.2
+
+#gt::gtsave(death_gt(death.main.reg.2), filename = "Data/death_main_surv_results_")
+
+```

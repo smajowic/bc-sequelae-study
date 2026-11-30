@@ -1,0 +1,75 @@
+---
+title: "Celiac PAFs with Adjusted RRs using HRs"
+output: word_document
+date: "`r format(Sys.time(), '%B %d, %Y')`"
+knit: (function(inputFile, encoding) { rmarkdown::render(inputFile, encoding = encoding, output_file = file.path("R:/bcrandles-15-180/Gastro/Gastro-V2/Results", format(Sys.time(), "%d-%m-%Y %Hh%Mm%Ss Celiac PAFs V3.docx")))})
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE, cache = FALSE, cache.lazy = FALSE)
+knitr::opts_knit$set(root.dir = "R:/bcrandles-15-180/Gastro/Gastro-V2/")
+### Set working directory for all analyses
+```
+
+
+```{r}
+### Purpose: compute PAFs for celiac using adjusted HRs
+###         REVISION AUGUST 2023: REMOVE VISITS WITH SERVUNITS <= 0
+###         Divided into 13 exposures + potential exposures
+### Author: Bryn Crandles
+### R version: 4.0.5
+### Date: August 2023
+
+
+### calculate prevalence of exposed among celiac cases
+library(dplyr)
+celiac <- read.csv("Data/19-08-2023 14h45m17s Celiac Revised Wash In Years 2008-2014 V3.csv")
+celiac.causal <- read.csv("Data/20-08-2023 17h32m04s Causal Celiac Timeline.csv")
+panorama <- read.csv("R:/bcrandles-15-180/Data-Transfers/Panorama/panorama_final.csv")
+panorama.celiac <- left_join(celiac, panorama, by = "studyid") %>% filter(!is.na(SURV_CONDITION))
+# panorama.celiac.count <- panorama.celiac %>% group_by(SURV_CONDITION) %>% summarise(n_celiac_FBI = n_distinct(studyid))
+# panorama.celiac.count <- panorama.celiac.count %>% mutate(prop_celiac = n_celiac_FBI/nrow(celiac))
+
+FBI1.causal <- celiac.causal$FBI1
+FBI2.causal <- celiac.causal$FBI2[which(celiac.causal$time_from_FBI2_to_celiac >= 365.25/2)]
+
+FBI.causal <- c(FBI1.causal, FBI2.causal) 
+
+panorama.celiac.count <- data.frame(table(FBI.causal)) %>% rename(SURV_CONDITION = FBI.causal, n_celiac_FBI = Freq) %>% mutate(prop_celiac = n_celiac_FBI/nrow(celiac))
+#str(panorama.IBD.count)
+panorama.celiac.count$SURV_CONDITION <- as.character(panorama.celiac.count$SURV_CONDITION)
+
+
+### add potexp
+# potexp <- read.csv("R:/bcrandles-15-180/FBI-Manuscript/Revised-ICD-9-Codes/Data/potexp_new_visits_data_for_FBI_manu.csv")
+### new --- get only those potential infections that occur at diff time than reported infection 
+potexp <- read.csv("R:/bcrandles-15-180/FBI-Manuscript/Revised-ICD-9-Codes/Data/potexp_new_2023-06-14.csv")
+potexp <- potexp %>% filter(!(studyid %in% celiac.causal$studyid))
+potexp.celiac <- left_join(celiac, potexp, by = "studyid") %>% filter(!is.na(date)) 
+
+potexp.celiac$time_from_potexp_to_celiac <- as.Date(potexp.celiac$celiac_date) - as.Date(potexp.celiac$date)
+potexp.celiac <- potexp.celiac[which(potexp.celiac$time_from_potexp_to_celiac >= 365.25/2), ]
+potexp.celiac.2 <- potexp.celiac %>% filter(!duplicated(studyid))
+
+potexp.celiac.count <- data.frame(SURV_CONDITION = "Potential Exposure", n_celiac_FBI = nrow(potexp.celiac.2), prop_celiac = nrow(potexp.celiac.2)/nrow(celiac))
+
+### HRs from model output (celiac_Survival_Model_for_PAF.Rmd) 
+celiac.HR <- data.frame(SURV_CONDITION = c(panorama.celiac.count$SURV_CONDITION, "Potential Exposure"))
+celiac.HR <- celiac.HR %>% mutate(HR = c(2.63, 2.29, 1.91, 3.40, 3.68, 4.77, 2.28, 1.04, 3.83, 3.57, 3.79))
+
+celiac.PAF.df <- left_join(rbind(panorama.celiac.count, potexp.celiac.count), celiac.HR, by = "SURV_CONDITION")
+celiac.PAF.df <- celiac.PAF.df %>% mutate(PAF = paste0(round(prop_celiac * (1 - 1/HR) * 100, 3), "%")) 
+
+
+celiac.PAF.df$masked_PAF <- celiac.PAF.df$PAF
+mask.ind <- which(celiac.PAF.df$n_celiac_FBI <= 5 & celiac.PAF.df$n_celiac_FBI >= 1)
+celiac.PAF.df$masked_PAF[mask.ind] <- paste0(round((1/nrow(celiac)) * (1 - 1/celiac.PAF.df$HR[mask.ind]) * 100, 3), " to ", round((5/nrow(celiac)) * (1 - 1/celiac.PAF.df$HR[mask.ind]) * 100, 3), "%")
+mask.ind.HR <- which(celiac.PAF.df$HR == 0)
+celiac.PAF.df$masked_PAF[mask.ind.HR] <- "-"
+celiac.PAF.df.2 <- celiac.PAF.df %>% select(SURV_CONDITION, PAF = masked_PAF) 
+
+
+knitr::kable(celiac.PAF.df.2)
+
+#knitr::kable(celiac.PAF.df)
+```

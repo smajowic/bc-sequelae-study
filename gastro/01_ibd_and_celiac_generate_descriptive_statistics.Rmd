@@ -1,0 +1,174 @@
+---
+title: "IBD and Celiac"
+output: word_document
+date: "`r format(Sys.time(), '%B %d, %Y')`"
+knit: (function(inputFile, encoding) { rmarkdown::render(inputFile, encoding = encoding, output_file = file.path("R:/bcrandles-15-180/Gastro/Gastro-V2/Results", format(Sys.time(), "%d-%m-%Y %Hh%Mm%Ss IBD and Celiac Analysis V3.docx")))})
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, cache = TRUE, cache.lazy = FALSE)
+knitr::opts_knit$set(root.dir = "R:/bcrandles-15-180/Gastro/Gastro-V2/")
+### Set working directory for all analyses 
+```
+
+
+```{r}
+### Purpose: investigate those with IBD and celiac and produce descriptive statistics
+### Author: Bryn Crandles
+### R version: 4.0.5
+### Date: July 2023
+
+rm(list = ls())
+library(dplyr)
+library(ggplot2)
+
+
+IBD <- read.csv("Data/19-08-2023 15h31m57s IBD Revised Wash In Years 2008-2014 V3.csv")
+
+celiac <- read.csv("Data/19-08-2023 14h45m17s Celiac Revised Wash In Years 2008-2014 V3.csv")
+
+IBD.2 <- select(IBD, studyid, class, contains("IBD"))
+
+
+
+num.IBD.and.celiac <- length(which(celiac$studyid %in% IBD$studyid))
+
+
+celiac.and.IBD <- left_join(celiac, IBD.2, by = "studyid")
+
+celiac.and.IBD <- celiac.and.IBD[-which(is.na(celiac.and.IBD$IBD_date)), ]
+
+
+celiac.and.IBD$time_from_IBD_to_celiac <- as.Date(celiac.and.IBD$celiac_date) - as.Date(celiac.and.IBD$IBD_date)
+
+
+### how many have IBD before celiac 
+
+num.IBD.before.celiac <- length(which(celiac.and.IBD$time_from_IBD_to_celiac > 0))
+num.IBD.on.or.after.celiac <- length(which(celiac.and.IBD$time_from_IBD_to_celiac <= 0))
+
+percent.IBD.before.celiac <- round(length(which(celiac.and.IBD$time_from_IBD_to_celiac > 0))/nrow(celiac.and.IBD) * 100, 2)
+
+percent.IBD.on.or.after.celiac <- round(length(which(celiac.and.IBD$time_from_IBD_to_celiac <= 0))/nrow(celiac.and.IBD) * 100, 2)
+
+
+
+```
+
+- There were `r num.IBD.and.celiac` people with both IBD and celiac
+- Of these, `r num.IBD.before.celiac` (`r percent.IBD.before.celiac`%) had IBD before celiac, and `r num.IBD.on.or.after.celiac` (`r percent.IBD.on.or.after.celiac`%) had IBD on or after celiac date 
+
+```{r}
+# median(celiac.and.IBD$time_from_IBD_to_celiac[which(celiac.and.IBD$time_from_IBD_to_celiac > 0)])
+# median(-celiac.and.IBD$time_from_IBD_to_celiac[which(celiac.and.IBD$time_from_IBD_to_celiac <= 0)])
+# 
+# 
+# range(celiac.and.IBD$time_from_IBD_to_celiac[which(celiac.and.IBD$time_from_IBD_to_celiac >0)])
+# 
+# 
+# range(-celiac.and.IBD$time_from_IBD_to_celiac[which(celiac.and.IBD$time_from_IBD_to_celiac <= 0)])
+# ### histograms of timing
+# 
+# max(celiac.and.IBD$time_from_IBD_to_celiac)
+# min(celiac.and.IBD$time_from_IBD_to_celiac)
+
+celiac.and.IBD$time_from_IBD_to_celiac <- as.numeric(celiac.and.IBD$time_from_IBD_to_celiac)
+hist1 <- ggplot(celiac.and.IBD[which(celiac.and.IBD$time_from_IBD_to_celiac > 0),], aes(x = time_from_IBD_to_celiac)) + 
+  geom_histogram(breaks = seq(0, 2500, length.out = 4),fill = "gray", col = "black") +
+  theme_classic() + 
+  theme(plot.title = element_text(hjust = 0.5, size = 14), text = element_text(size = 14), axis.text.x = element_text(size = 14)) + 
+  ggtitle("Time from IBD to Celiac for n = 175") + 
+  labs(x = "Days", y = "Frequency") # +
+  #xlim(0, 10)
+
+print(hist1)
+#layer_data(hist1)
+# 
+# png("Revised-Wash-In-Analysis/Results/Time_from_IBD_to_Celiac_Revised_Wash_In.png")
+# ggplot(celiac.and.IBD[which(celiac.and.IBD$time_from_IBD_to_celiac > 0),], aes(x = time_from_IBD_to_celiac)) + 
+#   geom_histogram(breaks = seq(0, 2500, length.out = 6),fill = "gray", col = "black") +
+#   theme_classic() + 
+#   theme(plot.title = element_text(hjust = 0.5, size = 14), text = element_text(size = 14), axis.text.x = element_text(size = 14)) + 
+#   ggtitle("Time from IBD to Celiac for n = 220") + 
+#   labs(x = "Days", y = "Frequency")
+# dev.off()
+
+hist2 <- ggplot(celiac.and.IBD[which(celiac.and.IBD$time_from_IBD_to_celiac <= 0),], aes(x = -time_from_IBD_to_celiac)) + 
+  geom_histogram(breaks = seq(0, 2100, length.out = 5),fill = "gray", col = "black") +
+  theme_classic() + 
+  theme(plot.title = element_text(hjust = 0.5, size = 14), text = element_text(size = 14), axis.text.x = element_text(size = 14)) + 
+  ggtitle("Time from Celiac to IBD for n = 219") + 
+  labs(x = "Days", y = "Frequency") # +
+#xlim(0, 10)
+
+
+print(hist2)
+
+#layer_data(hist2)
+
+# png("Revised-Wash-In-Analysis/Results/Time_from_Celiac_to_IBD_Revised_Wash_In.png")
+# ggplot(celiac.and.IBD[which(celiac.and.IBD$time_from_IBD_to_celiac <= 0),], aes(x = -time_from_IBD_to_celiac)) + 
+#   geom_histogram(breaks = seq(0, 2100, length.out = 5),fill = "gray", col = "black") +
+#   theme_classic() + 
+#   theme(plot.title = element_text(hjust = 0.5, size = 14), text = element_text(size = 14), axis.text.x = element_text(size = 14)) + 
+#   ggtitle("Time from Celiac to IBD for n = 246") + 
+#   labs(x = "Days", y = "Frequency") 
+# dev.off()
+
+panorama <- read.csv("R:/bcrandles-15-180/Data-Transfers/Panorama/panorama_final.csv")
+
+# format date
+panorama$onset_data_estimate <- as.Date(panorama$onset_data_estimate, tryFormats = c("%m/%d/%y"))
+panorama.no.botulism <- panorama[-which(panorama$SURV_CONDITION == "Botulism"), ]
+
+
+### people with celiac and IBD that had an an infection
+
+panorama.celiac.and.IBD <- panorama.no.botulism[which(panorama.no.botulism$studyid %in% celiac.and.IBD$studyid), ]
+num.IBD.and.celiac.with.FBI <- length(unique(panorama.celiac.and.IBD$studyid))
+percent.IBD.and.celiac.with.FBI <- round(num.IBD.and.celiac.with.FBI/num.IBD.and.celiac * 100, 2)
+#table(panorama.celiac.and.IBD$studyid)
+panorama.celiac.and.IBD <- left_join(panorama.celiac.and.IBD, celiac.and.IBD, by = "studyid")
+ 
+panorama.celiac.and.IBD$time_from_FBI_to_celiac <- as.Date(panorama.celiac.and.IBD$celiac_date) - as.Date(panorama.celiac.and.IBD$onset_data_estimate)
+panorama.celiac.and.IBD$time_from_FBI_to_IBD <- as.Date(panorama.celiac.and.IBD$IBD_date) - as.Date(panorama.celiac.and.IBD$onset_data_estimate)
+# # 
+# panorama.celiac.and.IBD$causal_celiac <- 0
+# # 
+# panorama.celiac.and.IBD$causal_celiac[which(panorama.celiac.and.IBD$time_from_FBI_to_celiac >= 365.25/2)] <- 1
+# # 
+# panorama.celiac.and.IBD$causal_IBD <- 0
+# # 
+# panorama.celiac.and.IBD$causal_IBD[which(panorama.celiac.and.IBD$time_from_FBI_to_IBD >= 365.25/2)] <- 1
+# 
+# length(unique(panorama.celiac.and.IBD$studyid[which(panorama.celiac.and.IBD$causal_celiac == 1)]))
+# length(unique(panorama.celiac.and.IBD$studyid[which(panorama.celiac.and.IBD$causal_IBD == 1)]))
+# 
+# length(unique(panorama.celiac.and.IBD$studyid[which(panorama.celiac.and.IBD$causal_IBD == 1 & panorama.celiac.and.IBD$causal_celiac == 1 )]))
+# length(unique(panorama.celiac.and.IBD$studyid[which(panorama.celiac.and.IBD$causal_IBD == 1 & panorama.celiac.and.IBD$causal_celiac == 0 )]))
+# length(unique(panorama.celiac.and.IBD$studyid[which(panorama.celiac.and.IBD$causal_IBD == 0 & panorama.celiac.and.IBD$causal_celiac == 1 )]))
+# length(unique(panorama.celiac.and.IBD$studyid[which(panorama.celiac.and.IBD$causal_IBD == 0 & panorama.celiac.and.IBD$causal_celiac == 0 )]))
+# 
+# 
+# panorama.celiac.and.IBD$studyid[which(panorama.celiac.and.IBD$causal_IBD == 1)]
+# 
+# panorama.celiac.and.IBD$studyid[which(panorama.celiac.and.IBD$causal_celiac == 1)]
+# 
+# 
+# 
+# which(panorama.celiac.and.IBD$causal_IBD == 1)
+# which(panorama.celiac.and.IBD$causal_celiac == 1)
+# 
+# 
+# panorama.celiac.and.IBD$studyid
+# 
+# panorama.celiac.and.IBD$SURV_CONDITION
+# table(panorama.celiac.and.IBD$SURV_CONDITION)
+
+#which(panorama.celiac.and.IBD$causal_celiac == 1&panorama.celiac.and.IBD$causal_IBD ==1)
+
+```
+
+
+- Of these `r num.IBD.and.celiac`, `r num.IBD.and.celiac.with.FBI` (`r percent.IBD.and.celiac.with.FBI`%) had one or more incident infection in the study period
+- Of these `r num.IBD.and.celiac.with.FBI`, a subset did not have causal celiac nor causal IBD, a subset had causal celiac and causal IBD, and a subset had only causal celiac.

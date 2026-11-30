@@ -1,0 +1,74 @@
+---
+title: "AS Main Survival Analysis"
+output: word_document
+knit: (function(inputFile, encoding) { rmarkdown::render(inputFile, encoding = encoding, output_file = file.path("R:/bcrandles-15-180/Rheumatological/Results", format(Sys.time(), "%d-%m-%Y %Hh%Mm%Ss AS Main Survival Analysis.docx")))})
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE, cache = FALSE, cache.lazy = FALSE)
+knitr::opts_knit$set(root.dir = "R:/bcrandles-15-180/Rheumatological")
+### Set working directory for all analyses
+```
+
+```{r }
+### Purpose: run main survival model for AS
+###          Any of those with the 10 FBIs vs unexposed
+### Author: Bryn Crandles
+### R version: 4.0.5
+### Date: Aug 2023
+
+rm(list = ls())
+library(survival)
+library(ggplot2)
+library(ggpubr)
+library(survminer)
+library(gtsummary)
+
+AS.surv.data <- readr::read_csv("Data/09-08-2023 13h25m15s AS Main Survival Data.csv")
+
+
+
+
+
+AS.surv.data$start2 <- AS.surv.data$start
+AS.surv.data$start2[which(AS.surv.data$start2 < 0)] <- 0
+AS.surv.data$stop2 <- AS.surv.data$stop
+AS.surv.data$stop2[which(AS.surv.data$stop2 < 0)] <- 0
+# 
+# length(which(AS.surv.data$start2 == AS.surv.data$stop2))
+# length(which(AS.surv.data$stop2 == 0))
+# 
+
+
+AS.surv.data.2 <- AS.surv.data[which(AS.surv.data$sex == "M" | AS.surv.data$sex == "F"), ]
+AS.surv.data.3 <- AS.surv.data.2[which(AS.surv.data.2$start2 < AS.surv.data.2$stop2), ]
+
+
+AS.surv.data.3$exp <- as.factor(AS.surv.data.3$exp)
+
+AS.surv.data.3$sex <- as.factor(AS.surv.data.3$sex)
+#AS.surv.data.3$sex <- relevel(AS.surv.data.3$sex, ref = "M")
+AS.surv.data.3$income_band <- as.factor(AS.surv.data.3$income_band)
+AS.surv.data.3$CCI <- as.factor(AS.surv.data.3$CCI)
+
+#table(AS.surv.data.3$sex)
+# AS.main.reg <- coxph(Surv(start, stop, status) ~ factor(exp) + factor(sex) + factor(income_band) + factor(CCI), data = AS.surv.data.2, cluster = studyid, control = coxph.control(timefix = F)) %>% 
+#   gtsummary::tbl_regression(exp = TRUE)
+
+
+# gt::gtsave(as_gt(AS.main.reg), filename = "AS_main_surv_results_March_28.html")
+```
+
+
+
+```{r}
+# with negative start times removed
+AS.main.reg.2 <- coxph(Surv(start2, stop2, status) ~ (exp) + (sex) + (income_band) + (CCI), data = AS.surv.data.3, cluster = studyid, control = coxph.control(timefix = F)) %>% 
+  gtsummary::tbl_regression(exp = TRUE)
+
+
+AS.main.reg.2
+
+#gt::gtsave(as_gt(AS.main.reg.2), filename = "Data/AS_main_surv_results_")
+
+```

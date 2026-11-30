@@ -1,0 +1,430 @@
+---
+title: "Mortality Descriptive Analysis"
+output: word_document
+knit: (function(inputFile, encoding) { rmarkdown::render(inputFile, encoding = encoding, output_file = file.path("R:/bcrandles-15-180/Mortality/Results", format(Sys.time(), "%d-%m-%Y %Hh%Mm%Ss Mortality Descriptive Analysis.docx")))})
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE, cache = FALSE, cache.lazy = FALSE)
+knitr::opts_knit$set(root.dir = "R:/bcrandles-15-180/Mortality/")
+### Set working directory for all analyses
+```
+
+
+```{r}
+### Purpose: generate descriptive mortality statistics 
+### Author: Bryn Crandles
+### R version: 4.0.5
+### Date: August 2023
+
+library(dplyr)
+library(tidyr)
+# registry start dates, starting from 2005
+all.reg <- readr::read_csv("R:/bcrandles-15-180/Rheumatological/Data/reg_start_end_date_for_rheum_2023-05-19.csv")
+
+# registry data - birth dates
+reg <- readr::read_csv("R:/working/zchen-15-180/DATA/reg.csv") 
+reg$birth_date <- as.Date(reg$birth_date, tryFormats = c("%m/%d/%Y"))
+
+
+### people who died
+death1 <- read.csv("R:/working/zchen-15-180/DATA/death_coh1.csv")
+death3 <- read.csv("R:/working/zchen-15-180/DATA/death_coh3.csv")
+death <- rbind(death1, death3)
+death <- death[order(death$studyid, death$deathdtccyy, death$deathdtmm, death$deathdtdd), ]
+death$date <- paste(death$deathdtccyy,"-", death$deathdtmm, "-", death$deathdtdd, sep = "")
+death$death_date <- as.Date(death$date)
+
+#### check dates are correct
+# all(substr(death$death_date, 1, 4) == death$deathdtccyy)
+# all(substr(death$death_date, 6, 7) == death$deathdtccyy)
+# test = ifelse(substr(death$death_date, 6, 6) == "0", substr(death$death_date, 7, 7), substr(death$death_date, 6, 7))
+# all(test == death$deathdtmm)
+# test2 = ifelse(substr(death$death_date, 9, 9) == "0", substr(death$death_date, 10, 10), substr(death$death_date, 9, 10))
+# all(test2 == death$deathdtdd)
+
+
+### Load data
+panorama <- read.csv("R:/bcrandles-15-180/Data-Transfers/Panorama/panorama_final.csv")
+panorama <- panorama[-which(panorama$SURV_CONDITION == "Botulism"), ]
+panorama$onset_data_estimate <- as.Date(panorama$onset_data_estimate, tryFormats = c("%m/%d/%y"))
+
+
+# join reg start and end to birth dates
+all.reg <- left_join(all.reg, reg[ ,c(1, 4)], by = "studyid")
+### calculate registry start and end ages
+all.reg$start_age <- as.numeric(as.Date(all.reg$reg_start_date_starting_2005) - as.Date(all.reg$birth_date))/365
+all.reg$end_age <- as.numeric(as.Date(all.reg$reg_end_date) - as.Date(all.reg$birth_date))/365
+
+
+death <- death %>% select(studyid, death_date, age)
+### join to registry data
+death <- left_join(death, all.reg, by = "studyid")
+### add sex variable
+death <- left_join(death, reg[ , c(1, 3)], by = "studyid")
+death$death_age <- (as.Date(death$death_date) - as.Date(death$birth_date))/365
+death$death_year <- substr(death$death_date, 1, 4)
+
+
+### get those who died before registry end 
+death2 <- death %>% filter(death_date <= as.Date("2014-12-31")) %>% filter(death_date <= reg_end_date | is.na(reg_end_date))
+
+### remove those who do not have any registry info or do not have registered sex
+death.new <- distinct(death2) %>% filter(!is.na(reg_start_date_starting_2005)) %>% filter(sex == "M" | sex == "F")
+
+# some have very different age inputted by popdata compared to the calculated age using birth and death date
+death.diff.age <- death.new %>% filter(((floor(death.new$death_age) != death.new$age) & (ceiling(death.new$death_age) != death.new$age)))
+death.diff.age$floor <- floor(death.diff.age$death_age)
+death.diff.age$ceiling <- ceiling(death.diff.age$death_age)
+death.diff.age$floor_minus <- death.diff.age$floor - 1
+death.diff.age$ceiling_plus <- death.diff.age$ceiling + 1
+
+#which(death.diff.age$age < death.diff.age$floor_minus | death.diff.age$age > death.diff.age$ceiling_plus)
+
+
+death.diff.age.2 <- death.diff.age %>% filter(age < floor_minus | age > ceiling_plus)
+
+
+death.new <- death.new %>% filter(!(studyid %in% death.diff.age.2$studyid))
+
+
+```
+
+- There were `r nrow(death.new)` deaths in the study period
+
+```{r}
+num.people <- length(unique(death.new$studyid))
+
+#num.people.pano <- length(which(death.new$studyid %in% panorama$studyid))
+
+## people who died and had an FBI in the study period
+death.pano <- left_join(panorama, death.new, by = "studyid") %>% filter(!is.na(death_date))
+death.pano <- death.pano %>% mutate(time_from_FBI_to_death = as.numeric(as.Date(death_date) - as.Date(onset_data_estimate)))
+
+## some people had death recorded before estimated onset date
+death.pano.2 <- death.pano %>% filter(time_from_FBI_to_death >= 0) %>% arrange(studyid)
+
+death.before <- death.pano %>% filter(time_from_FBI_to_death < 0) 
+
+# death.before$time_from_FBI_to_death
+
+### add FBI number variable
+death.pano.2 <- death.pano.2 %>% group_by(studyid) %>% mutate(FBI_number = row_number(studyid))
+
+```
+
+- There were `r nrow(death.pano) - nrow(death.pano.2)` people who had their recorded death date before their FBI date
+- 1 to 5 had their recorded death date more than a year prior to estimated onset date?
+- The rest had their recorded death date 1 to 38 days before estimated onset date
+
+```{r}
+
+num.people.death.after.FBI <- length(unique(death.pano.2$studyid))
+
+num.infections <- nrow(death.pano.2)
+
+
+
+# infections.table <- data.frame(table(death.pano.2$SURV_CONDITION))
+# infections.table <- infections.table %>% arrange(desc(Freq))
+# infections.table$Percent_Infections <- round(infections.table$Freq/nrow(death.pano.2) * 100, 3)
+# 
+# infections.table$Freq[which(infections.table$Freq < 6 & infections.table$Freq > 0)] <- "1 to 5"
+# 
+# 
+# infections.table$Percent_Infections[which(infections.table$Freq == "1 to 5")] <- paste0("<", round(6/nrow(death.pano.2) * 100, 3))
+# 
+# knitr::kable(infections.table, caption = paste("Infections prior to death in", num.people.death.after.FBI, "people", sep = " "))
+
+```
+
+- `r num.people.death.after.FBI` had `r num.infections` infections prior to death
+
+
+```{r}
+death.pano.2 <- death.pano.2 %>% arrange(studyid, onset_data_estimate)
+
+death.pano.2 <- death.pano.2 %>% mutate(group = ifelse(time_from_FBI_to_death >= 0 & time_from_FBI_to_death <= 30, "0-30", 
+                                                       ifelse(time_from_FBI_to_death >= 31 & time_from_FBI_to_death <= 90, "31-90",
+                                                              ifelse(time_from_FBI_to_death >= 91 & time_from_FBI_to_death <= 180, "91-180",
+                                                                     ifelse(time_from_FBI_to_death >= 181 & time_from_FBI_to_death <= 365, "181-365", ">365")))))
+
+death.pano.2.wide <- pivot_wider(death.pano.2, id_cols = studyid, names_from = FBI_number, values_from = c(SURV_CONDITION, onset_data_estimate, time_from_FBI_to_death, group))
+
+death.pano.2.wide <- left_join(death.pano.2.wide, distinct(death.pano.2 %>% select(studyid, death_date, death_age)), by = "studyid")
+
+### number who had more than 1 FBI prior to death
+##length(which(!is.na(death.pano.2.wide$group_2)))
+
+death.pano.2.wide <- death.pano.2.wide %>% mutate(time_from_FBI1_to_FBI2 = as.Date(onset_data_estimate_2) - as.Date(onset_data_estimate_1), time_from_FBI2_to_FBI3 = as.Date(onset_data_estimate_3) - as.Date(onset_data_estimate_2))
+
+death.pano.2.wide.multiple.FBI <- death.pano.2.wide %>% filter(!is.na(onset_data_estimate_2))
+# there are 1-5 people who had more than 2 FBI, and all of them had FBIs at different times
+
+death.pano.2.wide.multiple.FBI.coinfection <- death.pano.2.wide.multiple.FBI %>% filter(time_from_FBI1_to_FBI2 <= 30 & (is.na(time_from_FBI2_to_FBI3) | time_from_FBI2_to_FBI3 <= 30))
+
+death.pano.2.wide.multiple.FBI.diff.times <- death.pano.2.wide.multiple.FBI %>% filter(time_from_FBI1_to_FBI2 > 30 & (is.na(time_from_FBI2_to_FBI3) | time_from_FBI2_to_FBI3 > 30))
+
+
+# time.groups.table <- data.frame(table(death.pano.2.wide$group_1))
+# 
+# knitr::kable(time.groups.table, caption = "Time from first FBI to death in the 1456 people who died following at least 1 FBI")
+
+
+
+
+
+```
+
+### Mortality in the 0-30 days following FBI
+
+```{r}
+
+mortality1 <- death.pano.2 %>% filter(time_from_FBI_to_death >= 0 & time_from_FBI_to_death <= 30)
+
+num.death.0.to.30.days.after <- length(unique(mortality1$studyid))
+
+med.age.death.0.to.30.days.after <- round(median(mortality1$death_age), 2)
+
+range.age.death.0.to.30.days.after <- round(range(mortality1$death_age), 2)
+
+
+### percent female:
+mortality1.sex.table <- data.frame(table(mortality1$sex.x)) %>% arrange(desc(Freq)) %>% mutate(Percent = round(Freq/nrow(mortality1) * 100, 2))
+
+mortality1.FBI.table <- data.frame(table(mortality1$SURV_CONDITION)) %>% arrange(desc(Freq))
+
+mortality1.FBI.table$Percent <- round(mortality1.FBI.table$Freq/sum(mortality1.FBI.table$Freq) * 100, 3)
+
+mortality1.FBI.table$Percent_all <-  round(mortality1.FBI.table$Freq/nrow(death.new) * 100, 3)
+
+
+mortality1.FBI.table$Freq[which(mortality1.FBI.table$Freq < 6 & mortality1.FBI.table$Freq > 0)] <- "1 to 5"
+
+mortality1.FBI.table$Percent[which(mortality1.FBI.table$Freq == "1 to 5")] <- paste0("<", round(6/nrow(mortality1) * 100, 3))
+
+
+mortality1.FBI.table$Percent_all[which(mortality1.FBI.table$Freq == "1 to 5")] <- paste0("<", round(6/nrow(death.new) * 100, 3))
+```
+
+
+- Of the `r num.people.death.after.FBI` people that died following an FBI (ever), `r num.death.0.to.30.days.after` died in the 0-30 days following at least one of their FBI (not necessarily their first).
+- Median (range) age at death: `r med.age.death.0.to.30.days.after` (`r range.age.death.0.to.30.days.after[1]`, `r range.age.death.0.to.30.days.after[2]`)
+
+
+
+
+```{r}
+knitr::kable(mortality1.sex.table)
+
+
+knitr::kable(mortality1.FBI.table)
+
+```
+
+
+### Mortality in the 0-90 days following FBI
+
+```{r}
+
+mortality2 <- death.pano.2 %>% filter(time_from_FBI_to_death >= 0 & time_from_FBI_to_death <= 90)
+
+num.death.0.to.90.days.after <- length(unique(mortality2$studyid))
+
+med.age.death.0.to.90.days.after <- round(median(mortality2$death_age), 2)
+
+range.age.death.0.to.90.days.after <- round(range(mortality2$death_age), 2)
+
+
+### percent female:
+mortality2.sex.table <- data.frame(table(mortality2$sex.x)) %>% arrange(desc(Freq)) %>% mutate(Percent = round(Freq/nrow(mortality2) * 100, 2))
+
+mortality2.FBI.table <- data.frame(table(mortality2$SURV_CONDITION)) %>% arrange(desc(Freq))
+
+mortality2.FBI.table$Percent <- round(mortality2.FBI.table$Freq/sum(mortality2.FBI.table$Freq) * 100, 3)
+
+
+mortality2.FBI.table$Percent_all <- round(mortality2.FBI.table$Freq/nrow(death.new) * 100, 3)
+
+mortality2.FBI.table$Freq[which(mortality2.FBI.table$Freq < 6 & mortality2.FBI.table$Freq > 0)] <- "1 to 5"
+
+mortality2.FBI.table$Percent[which(mortality2.FBI.table$Freq == "1 to 5")] <- paste0("<", round(6/nrow(mortality2) * 100, 3))
+
+mortality2.FBI.table$Percent_all[which(mortality2.FBI.table$Freq == "1 to 5")] <- paste0("<", round(6/nrow(death.new) * 100, 3))
+
+
+```
+
+
+- Of the `r num.people.death.after.FBI` people that died following an FBI (ever), `r num.death.0.to.90.days.after` died in the 0-90 days following FBI.
+- Median (range) age at death: `r med.age.death.0.to.90.days.after` (`r range.age.death.0.to.90.days.after[1]`, `r range.age.death.0.to.90.days.after[2]`)
+
+
+
+
+```{r}
+knitr::kable(mortality2.sex.table)
+
+knitr::kable(mortality2.FBI.table)
+
+```
+
+### Mortality in the 0-365 days following FBI
+
+```{r}
+
+mortality3 <- death.pano.2 %>% filter(time_from_FBI_to_death >= 0 & time_from_FBI_to_death <= 365)
+
+num.death.0.to.365.days.after <- length(unique(mortality3$studyid))
+num.infections.prior.to.death <- nrow(mortality3)
+
+
+multiple.infections <- mortality3 %>% filter(studyid %in% studyid[which(duplicated(studyid))])
+# length(unique(multiple.infections$studyid))
+### mostn had a coinfection prior to FBI, but 1-5 people had two infections at two different times in the year prior to their death.
+
+one.infection <- mortality3 %>% filter(!(studyid %in% studyid[which(duplicated(studyid))]))
+mortality3.1 <- mortality3 %>% filter(!duplicated(studyid))
+
+med.age.death.0.to.365.days.after <- round(median(mortality3.1$death_age), 2)
+
+range.age.death.0.to.365.days.after <- round(range(mortality3.1$death_age), 2)
+
+
+### percent female:
+mortality3.sex.table <- data.frame(table(mortality3.1$sex.x)) %>% arrange(desc(Freq)) %>% mutate(Percent = round(Freq/nrow(mortality3.1) * 100, 2))
+
+single.infections <- data.frame(table(one.infection$SURV_CONDITION)) %>% arrange(desc(Freq))
+coinfections <- 5 # # "1 to 5"
+diff.times <- 1 #"1 to 5"
+
+mortality3.FBI.table <- data.frame(FBI = c(as.character(single.infections$Var1), "Coinfection with >=2 FBI", 
+                                           "2 FBI at different times"), Freq = c(single.infections$Freq, coinfections, diff.times)) #%>% arrange(desc(Freq))
+
+
+mortality3.FBI.table$Percent <- round(mortality3.FBI.table$Freq/sum(mortality3.FBI.table$Freq) * 100, 3)
+mortality3.FBI.table$Percent_all <- round(mortality3.FBI.table$Freq/nrow(death.new) * 100, 3)
+
+mortality3.FBI.table$Freq[which(mortality3.FBI.table$Freq < 6 & mortality3.FBI.table$Freq > 0)] <- "1 to 5"
+
+mortality3.FBI.table$Percent[which(mortality3.FBI.table$Freq == "1 to 5")] <- paste0("<", round(6/nrow(mortality3.1) * 100, 3))
+
+mortality3.FBI.table$Percent_all[which(mortality3.FBI.table$Freq == "1 to 5")] <- paste0("<", round(6/nrow(death.new) * 100, 3))
+
+
+
+
+```
+
+
+- Of the `r num.people.death.after.FBI` people that died following an FBI (ever), `r num.death.0.to.365.days.after` died in the 0-90 days following FBI.
+- These `r num.death.0.to.365.days.after` people had `r num.infections.prior.to.death` infections in the 365 days prior to their death.
+- Median (range) age at death: `r med.age.death.0.to.365.days.after` (`r range.age.death.0.to.365.days.after[1]`, `r range.age.death.0.to.365.days.after[2]`)
+
+
+
+
+```{r}
+knitr::kable(mortality3.sex.table)
+
+
+knitr::kable(mortality3.FBI.table)
+
+```
+
+
+### Mortality ever following FBI
+
+```{r}
+
+mortality4 <- death.pano.2
+
+num.death.ever <- length(unique(mortality4$studyid))
+num.infections.prior.to.death <- nrow(mortality4)
+
+multiple.infections <- death.pano.2.wide.multiple.FBI
+
+one.infection <- mortality4 %>% filter(!(studyid %in% studyid[which(duplicated(studyid))]))
+mortality4.1 <- mortality4 %>% filter(!duplicated(studyid))
+
+med.age.death.ever <- round(median(death.pano.2.wide$death_age), 2)
+
+range.age.death.ever <- round(range(death.pano.2.wide$death_age), 2)
+
+
+### percent female:
+mortality4.sex.table <- data.frame(table(mortality4.1$sex.x)) %>% arrange(desc(Freq)) %>% mutate(Percent = round(Freq/nrow(death.new) * 100, 2))
+
+single.infections <- data.frame(table(one.infection$SURV_CONDITION)) %>% arrange(desc(Freq))
+coinfections <- nrow(death.pano.2.wide.multiple.FBI.coinfection) # # "1 to 5"
+diff.times <- nrow(death.pano.2.wide.multiple.FBI.diff.times) #"1 to 5"
+
+### infections in those with coinfections
+# table(death.pano.2.wide.multiple.FBI.coinfection$SURV_CONDITION_1)
+# table(death.pano.2.wide.multiple.FBI.coinfection$SURV_CONDITION_2)
+
+
+### infections in those with infections at diff times
+# table(paste(death.pano.2.wide.multiple.FBI.diff.times$SURV_CONDITION_1, death.pano.2.wide.multiple.FBI.diff.times$SURV_CONDITION_2, death.pano.2.wide.multiple.FBI.diff.times$SURV_CONDITION_3))
+
+
+mortality4.FBI.table <- data.frame(FBI = c(as.character(single.infections$Var1), "Coinfection with 2 FBI (most (7-11) had Campylobacter)", 
+                                           "2 FBI at different times (10 had >= 1 campy, 14 had >= 1 salmonella)"), Freq = c(single.infections$Freq, coinfections, diff.times)) #%>% arrange(desc(Freq))
+
+
+mortality4.FBI.table$Percent <- round(mortality4.FBI.table$Freq/sum(mortality4.FBI.table$Freq) * 100, 3)
+
+mortality4.FBI.table$Percent_all <- round(mortality4.FBI.table$Freq/nrow(death.new) * 100, 3)
+
+mortality4.FBI.table$Freq[which(mortality4.FBI.table$Freq < 6 & mortality4.FBI.table$Freq > 0)] <- "1 to 5"
+
+mortality4.FBI.table$Percent[which(mortality4.FBI.table$Freq == "1 to 5")] <- paste0("<", round(6/nrow(mortality4.1) * 100, 3))
+
+mortality4.FBI.table$Percent_all[which(mortality4.FBI.table$Freq == "1 to 5")] <- paste0("<", round(6/nrow(death.new) * 100, 3))
+
+
+
+
+```
+
+
+- `r num.death.ever` died at any point in the study period following FBI.
+- These `r num.death.ever` people had `r num.infections.prior.to.death` infections prior to their death.
+- Median (range) age at death: `r med.age.death.ever` (`r range.age.death.ever[1]`, `r range.age.death.ever[2]`)
+
+
+
+
+```{r}
+knitr::kable(mortality4.sex.table)
+
+
+knitr::kable(mortality4.FBI.table)
+
+```
+
+### Mortality in those without FBI prior
+
+```{r}
+
+death.no.FBI <- death.new %>% filter(!(studyid %in% panorama$studyid)) %>% mutate(death_age = ifelse(death_age < 0, 0, death_age))
+
+med.age.death.no.FBI <- round(median(death.no.FBI$death_age),4)
+range.age.death.no.FBI <- round(range(death.no.FBI$death_age), 4)
+
+```
+
+
+- For the `r nrow(death.no.FBI)` people who died during the study period without an FBI prior, the median age was `r med.age.death.no.FBI` and the range was (`r range.age.death.no.FBI[1]`, `r range.age.death.no.FBI[2]`).
+
+```{r}
+
+### percent female:
+no.FBI.sex.table <- data.frame(table(death.no.FBI$sex)) %>% arrange(desc(Freq)) %>% mutate(Percent = round(Freq/nrow(death.no.FBI) * 100, 2))
+
+
+knitr::kable(no.FBI.sex.table)
+
+death.no.FBI.what.is.happening <- death.no.FBI %>% filter(death_age > 150)
+
+```

@@ -1,0 +1,678 @@
+---
+title: "Anterior Uveitis Analysis"
+output: word_document
+knit: (function(inputFile, encoding) { rmarkdown::render(inputFile, encoding = encoding, output_file = file.path("R:/bcrandles-15-180/Rheumatological/", format(Sys.time(), "Results/%d-%m-%Y %Hh%Mm%Ss Anterior Uveitis Analysis Established and Possible FBIs.docx")))})
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, cache =FALSE, cache.lazy = FALSE, warning = FALSE)
+knitr::opts_knit$set(root.dir = "R:/bcrandles-15-180/Rheumatological/")
+### Set working directory for all analyses 
+```
+
+```{r}
+### Purpose: generate descriptive statistics for those with anterior uveitis
+###          people in panorama with AU
+###          AU is considered causal if AU occurs within 6 months after FBI onset
+###          REVISIONS: (1) REMOVE MSP VISITS WITH SERVUNITS <=0
+###                     (2) ONLY HOSPITAL VISITS WITH ICD 1- CODE H20.0
+### Author: Bryn Crandles
+### R version: 4.0.5
+### Date: August 2023
+
+rm(list = ls())
+
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+
+### all cases that meet defn in washin and study periods
+#AU.data <- read.csv("Data/AU_all_episodes_wash_in_and_study_period_2023-05-19.csv")[ , -1]
+AU.data <- read.csv("Data/09-08-2023 09h41m03s AU Study Period Episodes V2.csv")
+AU.timeline <- read.csv("Data/09-08-2023 09h42m19s AU Study Period Episodes Timeline V2.csv")
+
+### only consider those whose first visit is starting 2005-01-01
+AU.data <- AU.data %>% filter(wash_in == 0)
+
+# 
+# AS.data$AS_age_group_new <- ifelse(AS.data$AS_age < 2, " < 2", ifelse(AS.data$AS_age >= 2 & AS.data$AS_age < 20, "2-19", ifelse(AS.data$AS_age >= 20 & AS.data$AS_age < 30, "20-29", ifelse(AS.data$AS_age >= 30 & AS.data$AS_age < 40, "30-39", ifelse(AS.data$AS_age >= 40 & AS.data$AS_age < 50, "40-49", ifelse(AS.data$AS_age >= 50 & AS.data$AS_age < 60, "50-59", ifelse(AS.data$AS_age >= 60 & AS.data$AS_age < 70, "60-69", ifelse(AS.data$AS_age >= 70 & AS.data$AS_age < 80, "70-79", ifelse(AS.data$AS_age >= 80, "80+", NA)))))))))
+
+
+#table(AS.data$AS_age_group_new)
+
+### number of cases
+num.AU <- nrow(AU.data)
+
+
+### number of people
+num.AU.people <- length(unique(AU.data$studyid))
+
+
+num.AU.per.person <- data.frame(table(table(AU.data$studyid)))
+num.AU.per.person <- num.AU.per.person %>% mutate(Percent = round(Freq/sum(Freq) * 100, 2))
+
+num.AU.per.person.2 <- data.frame(Num_AU = c(num.AU.per.person$Var1[1:7], "8-9"), Freq = c(num.AU.per.person$Freq[1:7], sum(num.AU.per.person$Freq[8:9])))
+
+num.AU.per.person.2 <- num.AU.per.person.2 %>% mutate(Percent = round(Freq/sum(Freq) * 100, 2))
+
+knitr::kable(num.AU.per.person.2, caption = "Number of AU episodes for each person in the study period")
+```
+
+
+
+ - There were `r num.AU.people` individuals that had `r num.AU` episodes of AU, i.e, meeting the definition for an incident case of AU:
+1. $\geq 1$ hospitalization with code H20.0
+ AND/OR
+2. $\geq 1$ physician claim with code 364
+  - New episodes were defined as the above with at least 1 year (366 days) without any AU codes since the previous episode. 
+
+```{r}
+panorama <- read.csv("R:/bcrandles-15-180/Data-Transfers/Panorama/panorama_final.csv")
+# format date
+panorama$onset_data_estimate <- as.Date(panorama$onset_data_estimate, tryFormats = c("%m/%d/%y"))
+
+
+panorama.no.botulism <- panorama[-which(panorama$SURV_CONDITION == "Botulism"), ]
+
+
+
+## people with AU that had an an infection
+
+panorama.with.AU <- panorama.no.botulism[which(panorama.no.botulism$studyid %in% AU.data$studyid), ]
+
+
+
+
+### who had causal AU?
+
+panorama.with.AU <- left_join(panorama.with.AU, AU.data, by = "studyid")
+panorama.with.AU <- panorama.with.AU[order(panorama.with.AU$studyid, panorama.with.AU$onset_data_estimate), ]
+panorama.with.AU$time_from_FBI_to_AU <- as.Date(panorama.with.AU$AU_date) - as.Date(panorama.with.AU$onset_data_estimate)
+
+
+### get only established infections
+panorama.with.AU.est <- panorama.with.AU  %>% filter(SURV_CONDITION != "Listeria Infection (invasive)" & SURV_CONDITION != "Vibrio parahaemolyticus" & SURV_CONDITION != "Hepatitis A" & SURV_CONDITION != "Giardia Infection" & SURV_CONDITION != "Cryptosporidium Infection" & SURV_CONDITION != "Cyclospora Infection" & SURV_CONDITION != "Escherichia coli Infection (shiga-toxigenic)")
+
+panorama.with.AU.not.est.possible <-  panorama.with.AU  %>% filter(SURV_CONDITION == "Listeria Infection (invasive)" | SURV_CONDITION == "Vibrio parahaemolyticus" | SURV_CONDITION == "Hepatitis A")
+
+panorama.with.AU.possible <- panorama.with.AU %>% filter(SURV_CONDITION == "Giardia Infection" | SURV_CONDITION == "Cryptosporidium Infection" | SURV_CONDITION == "Cyclospora Infection" | SURV_CONDITION == "Escherichia coli Infection (shiga-toxigenic)")
+
+
+num.AU.est.FBI <- length(unique(panorama.with.AU.est$studyid))
+percent.AU.est.FBI <- length(unique(panorama.with.AU.est$studyid))/length(unique(AU.data$studyid)) * 100
+
+num.AU.possible.FBI <- length(unique(panorama.with.AU.possible$studyid))
+percent.AU.possible.FBI <- length(unique(panorama.with.AU.possible$studyid))/length(unique(AU.data$studyid)) * 100
+
+num.AU.not.est.possible.FBI <- length(unique(panorama.with.AU.not.est.possible$studyid))
+percent.AU.not.est.possible.FBI <- length(unique(panorama.with.AU.not.est.possible$studyid))/length(unique(AU.data$studyid)) * 100
+
+
+panorama.with.AU.causal <- panorama.with.AU %>% filter(time_from_FBI_to_AU >= 0 & time_from_FBI_to_AU <= 365.25/2)
+
+panorama.with.AU.causal$flag <- 0
+for(i in 2:nrow(panorama.with.AU.causal)){
+  if(panorama.with.AU.causal$studyid[i] == panorama.with.AU.causal$studyid[i - 1] & panorama.with.AU.causal$onset_data_estimate[i] == panorama.with.AU.causal$onset_data_estimate[i - 1] & panorama.with.AU.causal$SURV_CONDITION[i] == panorama.with.AU.causal$SURV_CONDITION[i - 1]){
+    panorama.with.AU.causal$flag[i] <- 1
+  }
+  
+}
+
+#any(panorama.with.AU.causal$flag == 1)
+
+panorama.with.AU.causal <- panorama.with.AU.causal %>% filter(flag == 0)
+
+
+### those with only est infections in the causal window
+panorama.with.AU.causal.est <- panorama.with.AU.causal %>% filter(SURV_CONDITION != "Listeria Infection (invasive)" & SURV_CONDITION != "Vibrio parahaemolyticus" & SURV_CONDITION != "Hepatitis A" & SURV_CONDITION != "Giardia Infection" & SURV_CONDITION != "Cryptosporidium Infection" & SURV_CONDITION != "Cyclospora Infection" & SURV_CONDITION != "Escherichia coli Infection (shiga-toxigenic)")
+
+
+panorama.with.AU.causal.possible <- panorama.with.AU.causal %>% filter(SURV_CONDITION == "Giardia Infection" | SURV_CONDITION == "Cryptosporidium Infection" | SURV_CONDITION == "Cyclospora Infection" | SURV_CONDITION == "Escherichia coli Infection (shiga-toxigenic)")
+
+panorama.with.AU.causal.not.est.possible <- panorama.with.AU.causal %>% filter(SURV_CONDITION == "Listeria Infection (invasive)" | SURV_CONDITION == "Vibrio parahaemolyticus" | SURV_CONDITION == "Hepatitis A")
+
+
+
+ 
+## number of people with AU 0-6mos after established FBI
+num.causal.AU.people.est <- length(unique(panorama.with.AU.causal.est$studyid))
+
+percent.causal.AU.total.est <- round(num.causal.AU.people.est/(num.AU.people) * 100, 1)
+percent.causal.AU.FBI.est <- round(num.causal.AU.people.est/num.AU.est.FBI * 100, 1)
+
+num.causal.est.FBI <- nrow(panorama.with.AU.causal.est) 
+
+num.causal.AU.people.possible <- length(unique(panorama.with.AU.causal.possible$studyid))
+
+percent.causal.AU.total.possible <- round(num.causal.AU.people.possible/(num.AU.people) * 100, 1)
+percent.causal.AU.FBI.possible <- round(num.causal.AU.people.possible/num.AU.possible.FBI * 100, 1)
+
+if(num.causal.AU.people.possible > 0 & num.causal.AU.people.possible < 6){
+  num.causal.AU.people.possible <- "1 to 5"
+  percent.causal.AU.total.possible <- paste0("<", round(6/num.AU.people * 100, 3))
+  percent.causal.AU.FBI.possible <- paste0("<", round(6/num.AU.possible.FBI * 100, 3))
+}
+
+num.causal.possible.FBI <- nrow(panorama.with.AU.causal.possible) 
+
+
+if(num.causal.possible.FBI <6 & num.causal.possible.FBI>0){
+  num.causal.possible.FBI <- "1 to 5"
+}
+
+num.causal.AU.people.not.est.possible <- length(unique(panorama.with.AU.causal.not.est.possible$studyid))
+
+percent.causal.AU.total.not.est.possible <- round(num.causal.AU.people.not.est.possible/(num.AU.people) * 100, 1)
+percent.causal.AU.FBI.not.est.possible <- round(num.causal.AU.people.not.est.possible/num.AU.not.est.possible.FBI * 100, 1)
+
+if(num.causal.AU.people.not.est.possible > 0 & num.causal.AU.people.not.est.possible < 6){
+  num.causal.AU.people.not.est.possible <- "1 to 5"
+  percent.causal.AU.total.not.est.possible <- paste0("<", round(6/num.AU.people * 100, 3))
+  percent.causal.AU.FBI.not.est.possible <- paste0("<", round(6/num.AU.not.est.possible.FBI * 100, 3))
+}
+
+num.causal.not.est.possible.FBI <- nrow(panorama.with.AU.causal.not.est.possible) 
+
+
+if(num.causal.not.est.possible.FBI <6 & num.causal.not.est.possible.FBI>0){
+  num.causal.not.est.possible.FBI <- "1 to 5"
+}
+
+# percent.causal.AS.FBI <- round(length(unique(panorama.AS$studyid[which(panorama.AS$causal == 1)]))/length(unique(panorama.AS$studyid)) * 100, 1)
+
+```
+
+- There were `r num.AU.est.FBI` out of `r num.AU.people` (`r round(percent.AU.est.FBI, 1)`%) people with AU and one of the 6 established infections (ever) in the study.
+- There were `r num.causal.AU.people.est` people out of `r num.AU` total people with AU (`r percent.causal.AU.total.est`%) that had 1 or 2 of the 6 established infections 0-6 months prior to AU
+- There were `r num.causal.AU.people.est` people out of `r num.AU.est.FBI` people with AU and one of the 10 established or possible infections (ever) in the study (`r percent.causal.AU.FBI.est`%) 
+- There were `r num.causal.AU.people.possible` people out of `r num.AU.possible.FBI` people with AU and one of the 4 possible infections (ever) in the study (`r percent.causal.AU.FBI.possible`%) 
+- There were `r num.causal.AU.people.not.est.possible` people out of `r num.AU.not.est.possible.FBI` people with AU and one of the 4 possible infections (ever) in the study (`r percent.causal.AU.FBI.not.est.possible`%) 
+
+
+
+```{r}
+panorama.no.botulism <- panorama.no.botulism[order(panorama.no.botulism$studyid, panorama.no.botulism$onset_data_estimate), ]
+
+panorama.no.botulism <- panorama.no.botulism %>% group_by(studyid) %>% mutate(FBI_number = row_number(studyid))
+# 
+# panorama.no.botulism.est.possible <- panorama.no.botulism %>% filter(SURV_CONDITION != "Listeria Infection (invasive)" & SURV_CONDITION != "Vibrio parahaemolyticus" & SURV_CONDITION != "Hepatitis A")
+
+panorama.no.botulism.est <- panorama.no.botulism %>% filter(SURV_CONDITION != "Listeria Infection (invasive)" & SURV_CONDITION != "Vibrio parahaemolyticus" & SURV_CONDITION != "Hepatitis A" & SURV_CONDITION != "Giardia Infection" & SURV_CONDITION != "Cryptosporidium Infection" & SURV_CONDITION != "Cyclospora Infection" & SURV_CONDITION != "Escherichia coli Infection (shiga-toxigenic)")
+
+panorama.no.botulism.est.wide <- pivot_wider(panorama.no.botulism.est, id_cols = studyid, names_from = FBI_number, values_from = c(SURV_CONDITION, onset_data_estimate, fbi_age))
+colnames(panorama.no.botulism.est.wide) <- c("studyid", paste0("FBI", c(1:5)), paste0("FBI_date_", c(1:5)), paste0("FBI_age_", c(1:5)))
+
+panorama.AU.est <- panorama.no.botulism.est.wide[which(panorama.no.botulism.est.wide$studyid %in% AU.timeline$studyid), ]
+
+
+panorama.AU.est <- left_join(panorama.AU.est, AU.timeline, by ="studyid")
+
+### no one has more than 3 FBI
+panorama.AU.est <- panorama.AU.est %>% select(-c(FBI4, FBI5, FBI_date_4, FBI_date_5, FBI_age_4, FBI_age_5))
+
+
+### no one has more than 7 AU
+
+panorama.AU.est <- panorama.AU.est %>% select(-c(AU_date_8, AU_date_9, AU_age_8, AU_age_9))
+
+
+### calculate time from first FBI to each AU episode
+panorama.AU.est <- panorama.AU.est %>% mutate(time_from_FBI1_to_AU1 = as.numeric(as.Date(AU_date_1) - as.Date(FBI_date_1)), time_from_FBI1_to_AU2 = as.numeric(as.Date(AU_date_2) - as.Date(FBI_date_1)), time_from_FBI1_to_AU3 = as.numeric(as.Date(AU_date_3) - as.Date(FBI_date_1)), time_from_FBI1_to_AU4 = as.numeric(as.Date(AU_date_4) - as.Date(FBI_date_1)), time_from_FBI1_to_AU5 = as.numeric(as.Date(AU_date_5) - as.Date(FBI_date_1)), time_from_FBI1_to_AU6 = as.numeric(as.Date(AU_date_6) - as.Date(FBI_date_1)), time_from_FBI1_to_AU7 = as.numeric(as.Date(AU_date_7) - as.Date(FBI_date_1)))
+
+### second FBI
+
+panorama.AU.est <- panorama.AU.est%>% mutate(time_from_FBI2_to_AU1 = as.numeric(as.Date(AU_date_1) - as.Date(FBI_date_2)), time_from_FBI2_to_AU2 = as.numeric(as.Date(AU_date_2) - as.Date(FBI_date_2)), time_from_FBI2_to_AU3 = as.numeric(as.Date(AU_date_3) - as.Date(FBI_date_2)), time_from_FBI2_to_AU4 = as.numeric(as.Date(AU_date_4) - as.Date(FBI_date_2)), time_from_FBI2_to_AU5 = as.numeric(as.Date(AU_date_5) - as.Date(FBI_date_2)), time_from_FBI2_to_AU6 = as.numeric(as.Date(AU_date_6) - as.Date(FBI_date_2)), time_from_FBI2_to_AU7 = as.numeric(as.Date(AU_date_7) - as.Date(FBI_date_2)))
+
+
+### third FBI
+
+panorama.AU.est <- panorama.AU.est %>% mutate(time_from_FBI3_to_AU1 = as.numeric(as.Date(AU_date_1) - as.Date(FBI_date_3)), time_from_FBI3_to_AU2 = as.numeric(as.Date(AU_date_2) - as.Date(FBI_date_3)), time_from_FBI3_to_AU3 = as.numeric(as.Date(AU_date_3) - as.Date(FBI_date_3)), time_from_FBI3_to_AU4 = as.numeric(as.Date(AU_date_4) - as.Date(FBI_date_3)), time_from_FBI3_to_AU5 = as.numeric(as.Date(AU_date_5) - as.Date(FBI_date_3)), time_from_FBI3_to_AU6 = as.numeric(as.Date(AU_date_6) - as.Date(FBI_date_3)), time_from_FBI3_to_AU7 = as.numeric(as.Date(AU_date_7) - as.Date(FBI_date_3)))
+
+# 
+# is_grouped_df(panorama.AU)
+# ungroup
+
+
+panorama.AU.causal.test <- apply(select(panorama.AU.est, contains("time_from"))[ ,-1], 1, function(x){any(x >= 0 & x <= 365.25/2)})
+
+panorama.AU.causal.test.2 <- apply(select(panorama.AU.est, contains("time_from"))[ ,-1], 1, function(x){colnames(select(panorama.AU.est, contains("time_from")))[-1][which(x >= 0 & x <= 365.25/2)][1]})
+
+panorama.AU.causal.test.2.1 <- apply(select(panorama.AU.est, contains("time_from"))[ ,-1], 1, function(x){colnames(select(panorama.AU.est, contains("time_from")))[-1][which(x >= 0 & x <= 365.25/2)][2]})
+
+
+panorama.AU.est$causal <- ifelse(panorama.AU.causal.test, 1, 0)
+panorama.AU.est$causal[which(is.na(panorama.AU.est$causal))] <- 0
+panorama.AU.est$which_FBI_AU <- as.character(panorama.AU.causal.test.2)
+panorama.AU.est$which_FBI_AU_2 <- as.character(panorama.AU.causal.test.2.1)
+panorama.AU.est$num_causal_FBI_RA <- apply(apply(select(panorama.AU.est, contains("time_from"))[ ,-1], 2, function(x){x >= 0 & x <= 365.25/2}), 1, sum, na.rm = TRUE)
+
+panorama.AU.causal <- panorama.AU.est %>% filter(causal == 1)
+
+# which FBIs are causal?
+panorama.AU.causal$which_causal_FBI <- substr(panorama.AU.causal$which_FBI_AU, 11, 14)
+panorama.AU.causal$which_causal_FBI_2 <- substr(panorama.AU.causal$which_FBI_AU_2, 11, 14)
+# which instances of AU are causal?
+panorama.AU.causal$which_causal_AU <- substr(panorama.AU.causal$which_FBI_AU, 19, 21)
+panorama.AU.causal$which_causal_AU_2 <- substr(panorama.AU.causal$which_FBI_AU_2, 19, 21)
+
+
+all(is.na(panorama.AU.causal$which_causal_AU_2) | (panorama.AU.causal$which_causal_AU_2 == panorama.AU.causal$which_causal_AU))
+
+
+panorama.AU.causal$causal_FBI1 <- NA
+
+for(i in 1:nrow(panorama.AU.causal)){
+  panorama.AU.causal$causal_FBI1[i] <- panorama.AU.causal[i, panorama.AU.causal$which_causal_FBI[i]]
+}
+
+panorama.AU.causal$causal_FBI1 <- as.character(panorama.AU.causal$causal_FBI1)
+
+#data.frame(panorama.AU.causal[which(!is.na(panorama.AU.causal$which_causal_FBI_2)), ]
+
+### 1-5 people have a co-infection with 2 FBI before the same AU episode
+panorama.AU.causal$causal_FBI2 <- NA
+panorama.AU.causal$causal_FBI2[which(!is.na(panorama.AU.causal$which_causal_FBI_2))] <- panorama.AU.causal[which(!is.na(panorama.AU.causal$which_causal_FBI_2)), panorama.AU.causal$which_causal_FBI_2[which(!is.na(panorama.AU.causal$which_causal_FBI_2))]]
+
+panorama.AU.causal <- data.frame(panorama.AU.causal)
+panorama.AU.causal$causal_FBI2 <- as.character(panorama.AU.causal$causal_FBI2)
+panorama.AU.causal$causal_FBI2[which(panorama.AU.causal$causal_FBI2 == "NA")] <- NA
+#panorama.AU.causal <- as.data.frame(panorama.AU.causal)
+
+#write.csv(panorama.AU.causal, paste0("R:/bcrandles-15-180/Rheumatological/Data/AU_pano_causal_timeline_", Sys.Date(), ".csv"))
+
+```
+
+
+
+```{r}
+
+
+FBI.causal <- c(panorama.AU.causal$causal_FBI1, panorama.AU.causal$causal_FBI2) %>% na.omit()
+
+
+## infections in those with "associated FBI" -
+FBI.causal.freq <- as.data.frame(table(FBI.causal))
+FBI.causal.freq$FBI.causal <- as.character(FBI.causal.freq$FBI.causal)
+
+panorama.freq <- as.data.frame(table(panorama.no.botulism$SURV_CONDITION))
+panorama.freq$Var1 <- as.character(panorama.freq$Var1)
+
+
+### only established FBIs
+panorama.freq.est <- panorama.freq %>% filter(Var1 != "Hepatitis A" & Var1 != "Vibrio parahaemolyticus" & Var1 != "Listeria Infection (invasive)" & Var1 != "Giardia Infection" & Var1 != "Cryptosporidium Infection" & Var1 != "Cyclospora Infection" & Var1 != "Escherichia coli Infection (shiga-toxigenic)")
+
+
+panorama.freq.possible <- panorama.freq %>% filter (Var1 == "Giardia Infection" | Var1 == "Cryptosporidium Infection" | Var1 == "Cyclospora Infection" | Var1 == "Escherichia coli Infection (shiga-toxigenic)")
+
+panorama.freq.possible <- data.frame(Var1 = "Possible FBIs (Most are Giardia)", Freq = sum(panorama.freq.possible$Freq))
+
+
+panorama.freq.other <- panorama.freq %>% filter(Var1 == "Hepatitis A" | Var1 == "Vibrio parahaemolyticus" | Var1 == "Listeria Infection (invasive)")
+
+panorama.freq.other <- data.frame(Var1 = "Other 3 FBIs", Freq = sum(panorama.freq.other$Freq))
+
+panorama.freq <- rbind(panorama.freq.est, panorama.freq.possible, panorama.freq.other)
+
+FBI.causal.freq.possible <- data.frame(FBI.causal = "Possible FBIs (Most are Giardia)", Freq = nrow(panorama.with.AU.causal.possible))
+
+FBI.causal.freq.other  <- data.frame(FBI.causal = "Other 3 FBIs", Freq = nrow(panorama.with.AU.causal.not.est.possible))
+
+FBI.causal.freq.2 <- rbind(FBI.causal.freq, FBI.causal.freq.possible, FBI.causal.freq.other)
+
+FBI.causal.freq.3 <- data.frame(FBI = panorama.freq$Var1, Total = panorama.freq$Freq)
+
+#panorama.freq.2 <- panorama.freq %>% filter(Var1 != "Hepatitis A" & Var1 != "Vibrio parahaemolyticus" & Var1 != "Listeria Infection (invasive)")
+
+#panorama.freq.3 <- panorama.freq %>% filter(Var1 == "Hepatitis A" | Var1 == "Vibrio parahaemolyticus" | Var1 == "Listeria Infection (invasive)")
+
+#panorama.freq.4 <- data.frame(Var1 = "Other 3 FBIs", Freq = sum(panorama.freq.3$Freq))
+
+#panorama.freq <- rbind(panorama.freq.2, panorama.freq.4)
+
+#FBI.causal.freq.2 <- rbind(FBI.causal.freq, data.frame(FBI.causal = "Other 3 FBIs", Freq = nrow(panorama.with.AU.causal.not.est.possible)))
+
+
+FBI.causal.freq.3 <- data.frame(FBI = panorama.freq$Var1, Total = panorama.freq$Freq)
+FBI.causal.freq.3$AU <- NA
+
+for(i in 1:nrow(FBI.causal.freq.3)){
+  FBI.causal.freq.3$AU[i] <- ifelse(FBI.causal.freq.3$FBI[i] %in% FBI.causal.freq.2$FBI.causal, FBI.causal.freq.2$Freq[which(FBI.causal.freq.2$FBI.causal == FBI.causal.freq.3$FBI[i])], 0)
+}
+
+#str(FBI.causal.freq.2)
+FBI.causal.freq.3$Percent <- paste(as.character(round(FBI.causal.freq.3$AU/FBI.causal.freq.3$Total * 100, 3)), "%", sep = "")
+
+FBI.causal.freq.3$AU <- ifelse(FBI.causal.freq.3$AU > 0 & FBI.causal.freq.3$AU < 6, "1 to 5", FBI.causal.freq.3$AU)
+FBI.causal.freq.3$Percent <- ifelse(FBI.causal.freq.3$AU == "1 to 5", paste("<", as.character(round(6/FBI.causal.freq.3$Total* 100, 2)), "%", sep = ""), FBI.causal.freq.3$Percent)
+
+#FBI.causal.freq.3$FBI[11] <- "Other 3 FBIs (all had vibrio)"
+
+knitr::kable(FBI.causal.freq.3, caption = paste("Infections for the", num.causal.AU.people.est, "People with FBI 0-6 months prior to AU", sep = " "))
+
+```
+
+
+```{r}
+### people who have only one infection before AS
+single.infections <- as.data.frame(table(c(panorama.AU.causal$causal_FBI1[-which(!is.na(panorama.AU.causal$causal_FBI2))])))
+
+
+### people who have co infection with two or more infections before AU
+### there are 1-5 people who have two infections before the same AU episode <7 days apart.
+### panorama.AU.causal[which(!is.na(panorama.AU.causal$which_causal_FBI_2)),]
+coinfection <- length(which(!is.na(panorama.AU.causal$causal_FBI2)))
+
+
+if(coinfection < 6 & coinfection > 0){
+  coinfection <- "1 to 5"
+}
+
+single.infections$Freq[which(single.infections$Freq > 0 & single.infections$Freq < 6)] <- "1 to 5"
+
+### New data set
+pot.exp <- read.csv("/bcrandles-15-180/FBI-Manuscript/Revised-ICD-9-Codes/Data/potexp_new_visits_data_for_FBI_manu.csv")[ , -1]
+pot.exp.2 <- read.csv("/bcrandles-15-180/FBI-Manuscript/Revised-ICD-9-Codes/Data/potexp_new_2023-06-14.csv")[ , -1]
+
+
+### want to find if there is a potential infection in the SAME causal window for the SAME AU episode.
+
+panorama.AU.causal <- panorama.AU.causal %>% mutate(causal_AU = substr(which_FBI_AU, 19, 21))
+panorama.AU.causal <- panorama.AU.causal %>% mutate(causal_AU_date = ifelse(causal_AU == "AU1", "AU_date_1", ifelse(causal_AU == "AU2", "AU_date_2", ifelse(causal_AU == "AU3", "AU_date_3", ifelse(causal_AU == "AU4", "AU_date_4", NA)))))
+
+
+panorama.AU.causal <- data.frame(panorama.AU.causal)
+panorama.AU.causal.pot.exp <- left_join(panorama.AU.causal, pot.exp, by = "studyid")
+
+
+panorama.AU.causal.pot.exp$time_from_potexp_to_causal_AU <- NA
+for(i in 1:nrow(panorama.AU.causal.pot.exp)){
+  panorama.AU.causal.pot.exp$time_from_potexp_to_causal_AU[i] <- as.Date(panorama.AU.causal.pot.exp$date[i]) - as.Date(panorama.AU.causal.pot.exp[i, panorama.AU.causal.pot.exp$causal_AU_date[i]])  
+}
+
+panorama.AU.causal.pot.exp <- panorama.AU.causal.pot.exp %>% filter(time_from_potexp_to_causal_AU >= 0 & time_from_potexp_to_causal_AU <= 365.25/2)
+
+
+
+num.same.time <- length(which(panorama.AU.causal.pot.exp$time_from_potexp_to_causal_AU == 0))
+
+num.people.with.causal.FBI.with.pot.exp <- length(unique(panorama.AU.causal.pot.exp$studyid))
+
+if(num.people.with.causal.FBI.with.pot.exp >0& num.people.with.causal.FBI.with.pot.exp < 6){
+  num.people.with.causal.FBI.with.pot.exp <- "1 to 5"
+}
+
+if(num.same.time > 0 & num.same.time < 6){
+  num.same.time <- "1 to 5"
+}
+
+```
+
+
+<br>
+
+- Of the `r num.causal.AU.people.est` people with one of the 6 established reported infections 0-6 months prior to AU, `r num.people.with.causal.FBI.with.pot.exp` also had a "potential infection" with codes for enteric infections in the 0-6 months prior to AU (all were physician visits).  `r num.same.time` of these were diagnosed with AU and had a potential infection at the same visit.
+
+
+```{r}
+
+# AU.causal.potexp.table <- data.frame(Source = c("Hospitalizations", "Physician visits"), (table(panorama.AU.causal.pot.exp$source)))
+# AU.causal.potexp.table <- AU.causal.potexp.table[ , -2]
+# 
+# AU.causal.potexp.table$Percent <- round(AU.causal.potexp.table$Freq/sum(AU.causal.potexp.table$Freq) * 100, 2)
+# 
+# knitr::kable(AU.causal.potexp.table)
+
+
+### remove episodes where there is already a reported infection prior.
+AU.data.2 <- left_join(AU.data, panorama.no.botulism, by = "studyid")
+AU.data.2 <- AU.data.2 %>% mutate(time_from_FBI_to_AU = as.Date(AU_date) - as.Date(onset_data_estimate))
+
+AU.data.3 <- AU.data.2 %>% filter(time_from_FBI_to_AU >= 0 & time_from_FBI_to_AU <= 365.25/2)
+AU.data.3$flag <- 1
+AU.data.3  <- AU.data.3 %>% select(studyid, AU_date, flag) %>% distinct()
+
+AU.data.4 <- left_join(AU.data, AU.data.3, by = c("studyid", "AU_date"))
+AU.data.new <- AU.data.4 %>% filter(is.na(flag))
+
+AU.data.potexp <- left_join(AU.data.new, pot.exp, by = "studyid") %>% mutate(time_from_potexp_to_AU = as.Date(AU_date) - as.Date(date)) %>% filter(time_from_potexp_to_AU >= 0 & time_from_potexp_to_AU <= 365.25/2)
+
+
+
+### double check that no AU visits are counted twice
+AU.data.potexp$flag <- 0
+for(i in 2:nrow(AU.data.potexp)){
+  if(AU.data.potexp$studyid[i] == AU.data.potexp$studyid[i - 1] & AU.data.potexp$AU_date[i] == AU.data.potexp$AU_date[i - 1]){
+    AU.data.potexp$flag[i] <- 1
+  }
+}
+#which(AU.data.potexp$flag == 1)
+
+AU.data.potexp.2 <- AU.data.potexp %>% filter(flag == 0)
+
+
+num.AU.with.potexp <- nrow(AU.data.potexp.2)
+
+num.AU.with.potexp.people <- length(unique(AU.data.potexp.2$studyid))
+
+num.potexp.prior.to.AU <- nrow(AU.data.potexp)
+
+num.same.time <- length(unique(AU.data.potexp$studyid[which(AU.data.potexp$AU_date == AU.data.potexp$date)]))
+
+```
+
+- There were an additional `r num.AU.with.potexp.people` people that had `r num.AU.with.potexp` AU episodes that had `r num.potexp.prior.to.AU` "potential infections" in the 0-6 months prior. Of these, `r num.same.time` were diagnosed with AU and had a potential infection at the same visit.
+
+<br>
+
+```{r}
+AU.potexp.table <- data.frame(Source = c("Hospitalizations", "Physician visits"), (table(AU.data.potexp$source)))
+AU.potexp.table <- AU.potexp.table[ , -2]
+
+AU.potexp.table$Percent <- round(AU.potexp.table$Freq/sum(AU.potexp.table$Freq) * 100, 2)
+
+knitr::kable(AU.potexp.table)
+
+```
+
+<br>
+
+```{r}
+Pathogen <- c(as.character(single.infections$Var1), "Co-infection with >= 2 FBIS ", "Any of the above", ">= 1 of the Possible FBIS only", ">=1 of the other 3 FBIs only", ">= 1 Potential infection only", "None of the above")
+
+
+AU.count <- c(single.infections$Freq,
+               coinfection,
+               nrow(panorama.AU.causal),
+              ifelse(length(unique(panorama.with.AU.causal.possible$studyid)) >0 & length(unique(panorama.with.AU.causal.possible$studyid)) <6, "1 to 5", length(unique(panorama.with.AU.causal.possible$studyid))),
+              ifelse(length(unique(panorama.with.AU.causal.not.est.possible$studyid)) >0 & length(unique(panorama.with.AU.causal.not.est.possible$studyid)) <6, "1 to 5", length(unique(panorama.with.AU.causal.not.est.possible$studyid))),
+               nrow(AU.data.potexp.2),
+               nrow(AU.data) - nrow(panorama.AU.causal) - nrow(AU.data.potexp.2) - length(unique(panorama.with.AU.causal.not.est.possible$studyid)))
+
+AU.proportion.table <- data.frame(Pathogen, AU = AU.count)
+AU.proportion.table$Percent_AU <- NA
+AU.proportion.table$Percent_AU[which(AU.proportion.table$AU != "1 to 5")] <- round(as.numeric(AU.proportion.table$AU[which(AU.proportion.table$AU != "1 to 5")])/nrow(AU.data) * 100, 2)
+AU.proportion.table$Percent_AU[which(AU.proportion.table$AU == "1 to 5")] <- paste("<", round(6/nrow(AU.data) * 100, 2), sep = "")
+
+
+AU.proportion.table$AU[nrow(AU.proportion.table)] <- paste0(nrow(AU.data) - nrow(panorama.AU.causal) - 5 - nrow(AU.data.potexp.2), " to ", 
+nrow(AU.data) - nrow(panorama.AU.causal) - 1 - nrow(AU.data.potexp.2))
+
+AU.proportion.table$Percent_AU[nrow(AU.proportion.table)] <- paste0(round((nrow(AU.data) - nrow(panorama.AU.causal) - 5 - nrow(AU.data.potexp.2))/nrow(AU.data) * 100, 3), " to ", 
+round((nrow(AU.data) - nrow(panorama.AU.causal) - 1 - nrow(AU.data.potexp.2))/nrow(AU.data) * 100, 3))
+
+
+knitr::kable(AU.proportion.table, caption = "Proportions of AU cases with at least 1 FBI in the 0-6 months prior")
+    
+# write.csv(AS.proportion.table, "Revised-Wash-In-Analysis/Results/AS_proportion_table_Revised_Wash_In_V2.csv")
+```
+
+### AU Age and Sex
+
+```{r}
+
+
+# length(which(panorama.with.AU.causal$AU_age < 1))
+# length(which(panorama.with.AU.causal$AU_age >= 1 & panorama.with.AU.causal$AU_age < 20))
+# length(which(panorama.with.AU.causal$AU_age >= 20 & panorama.with.AU.causal$AU_age < 30))
+# length(which(panorama.with.AU.causal$AU_age >= 30 & panorama.with.AU.causal$AU_age < 40))
+# length(which(panorama.with.AU.causal$AU_age >= 40 & panorama.with.AU.causal$AU_age < 50))
+# length(which(panorama.with.AU.causal$AU_age >= 50 & panorama.with.AU.causal$AU_age < 60))
+# length(which(panorama.with.AU.causal$AU_age >= 60 & panorama.with.AU.causal$AU_age < 70))
+# length(which(panorama.with.AU.causal$AU_age >= 70 & panorama.with.AU.causal$AU_age))
+
+
+panorama.with.AU.causal.est <- panorama.with.AU.causal.est %>% mutate(AU_age_group = ifelse(AU_age < 1, "< 1", ifelse(AU_age >= 1 & AU_age < 20, "10-19", ifelse(AU_age >= 20 & AU_age < 30, "20-29", ifelse(AU_age >= 30 & AU_age < 40, "30-39", ifelse(AU_age >= 40 & AU_age < 50, "40-49", ifelse(AU_age >= 50 & AU_age < 60, "60-69", ifelse(AU_age >= 60 & AU_age < 70, "60-70", ifelse(AU_age >= 70, "70+", NA)))))))))
+
+panorama.with.AU.causal.est.2 <- panorama.with.AU.causal.est[-which(duplicated(panorama.with.AU.causal.est$studyid)& duplicated(panorama.with.AU.causal.est$AU_date)), ]
+
+
+
+AU.data <- AU.data %>% mutate(AU_age_group = ifelse(AU_age < 1, "< 1", ifelse(AU_age >= 1 & AU_age < 20, "10-19", ifelse(AU_age >= 20 & AU_age < 30, "20-29", ifelse(AU_age >= 30 & AU_age < 40, "30-39", ifelse(AU_age >= 40 & AU_age < 50, "40-49", ifelse(AU_age >= 50 & AU_age < 60, "50-59", ifelse(AU_age >= 60 & AU_age < 70, "60-69", ifelse(AU_age >= 70, "70+", NA)))))))))
+
+### Age distributions:
+all.AU.age <- data.frame(table(AU.data$AU_age_group))
+causal.AU.age <- data.frame(table(panorama.with.AU.causal.est.2$AU_age_group))
+
+causal.AU.age <- rbind(data.frame(Var1 = all.AU.age[1, 1], Freq = 0), causal.AU.age)
+
+
+# print(all.AU.age)
+# print(causal.AU.age)
+# print(not.causal.AU.age)
+AU.age.dist <- cbind(all.AU.age, causal.AU.age[ , 2], all.AU.age$Freq - causal.AU.age$Freq)
+colnames(AU.age.dist) <- c("Age Group", "All AU", "AU with 0-6 months prior", "AU without FBI 0-6 months prior")
+
+knitr::kable(AU.age.dist)
+
+num.female <- length(which(AU.data$sex == "F"))
+prop.female <- round(length(which(AU.data$sex == "F"))/nrow(AU.data) * 100, 2)
+
+
+```
+
+- Number (%) female: `r num.female` (`r prop.female`%)
+
+<br>
+
+
+```{r}
+reg3 <- readr::read_csv("R:/bcrandles-15-180/Revised-CKD-Analysis/Data/reg3.csv")
+reg1 <- readr::read_csv("R:/bcrandles-15-180/Revised-CKD-Analysis/Data/reg1.csv")
+### number of person-years = 43993114 in study
+
+
+person.years.2005 <- (sum(reg1$daysreg_05, na.rm = TRUE) +
+                        sum(reg3$daysreg_05, na.rm = TRUE))/365
+person.years.2006 <- (sum(reg1$daysreg_06, na.rm = TRUE) +
+                        sum(reg3$daysreg_06, na.rm = TRUE))/365
+person.years.2007 <- (sum(reg1$daysreg_07, na.rm = TRUE) +
+                        sum(reg3$daysreg_07, na.rm = TRUE))/365
+person.years.2008 <- (sum(reg1$daysreg_08, na.rm = TRUE) +
+                        sum(reg3$daysreg_08, na.rm = TRUE))/365
+person.years.2009 <- (sum(reg1$daysreg_09, na.rm = TRUE) +
+                        sum(reg3$daysreg_09, na.rm = TRUE))/365
+person.years.2010 <- (sum(reg1$daysreg_10, na.rm = TRUE) +
+                        sum(reg3$daysreg_10, na.rm = TRUE))/365
+person.years.2011 <- (sum(reg1$daysreg_11, na.rm = TRUE) +
+                        sum(reg3$daysreg_11, na.rm = TRUE))/365
+person.years.2012 <- (sum(reg1$daysreg_12, na.rm = TRUE) +
+                        sum(reg3$daysreg_12, na.rm = TRUE))/365
+person.years.2013 <- (sum(reg1$daysreg_13, na.rm = TRUE) +
+                        sum(reg3$daysreg_13, na.rm = TRUE))/365
+person.years.2014 <- (sum(reg1$daysreg_14, na.rm = TRUE) +
+                        sum(reg3$daysreg_14, na.rm = TRUE))/365
+#(sum(reg1$tot_reg, na.rm = TRUE) + sum(reg3$tot_reg, na.rm = TRUE))/365
+
+total.person.years <- c(person.years.2005, person.years.2006, person.years.2007, person.years.2008, person.years.2009, person.years.2010, person.years.2011, person.years.2012, person.years.2013, person.years.2014)
+
+AU.data$AU_year <- substr(AU.data$AU_date, 1, 4)
+
+num.AU <- c(length(which(AU.data$AU_year == "2005")), length(which(AU.data$AU_year == "2006")), length(which(AU.data$AU_year == "2007")), length(which(AU.data$AU_year == "2008")), length(which(AU.data$AU_year == "2009")), length(which(AU.data$AU_year == "2010")), length(which(AU.data$AU_year == "2011")), length(which(AU.data$AU_year == "2012")), length(which(AU.data$AU_year == "2013")), length(which(AU.data$AU_year == "2014")))
+
+
+incidence <- num.AU/total.person.years * 100000
+incidence.std.err <- sqrt(num.AU)/total.person.years * 100000
+ 
+
+male.person.years.2005 <- (sum(reg1$daysreg_05[which(reg1$sex == "M")], na.rm = TRUE) + sum(reg3$daysreg_05[which(reg3$sex == "M")], na.rm = TRUE))/365
+male.person.years.2006 <- (sum(reg1$daysreg_06[which(reg1$sex == "M")], na.rm = TRUE) + sum(reg3$daysreg_06[which(reg3$sex == "M")], na.rm = TRUE))/365
+male.person.years.2007 <- (sum(reg1$daysreg_07[which(reg1$sex == "M")], na.rm = TRUE) + sum(reg3$daysreg_07[which(reg3$sex == "M")], na.rm = TRUE))/365
+male.person.years.2008 <- (sum(reg1$daysreg_08[which(reg1$sex == "M")], na.rm = TRUE) + sum(reg3$daysreg_08[which(reg3$sex == "M")], na.rm = TRUE))/365
+male.person.years.2009 <- (sum(reg1$daysreg_09[which(reg1$sex == "M")], na.rm = TRUE) + sum(reg3$daysreg_09[which(reg3$sex == "M")], na.rm = TRUE))/365
+male.person.years.2010 <- (sum(reg1$daysreg_10[which(reg1$sex == "M")], na.rm = TRUE) + sum(reg3$daysreg_10[which(reg3$sex == "M")], na.rm = TRUE))/365
+male.person.years.2011 <- (sum(reg1$daysreg_11[which(reg1$sex == "M")], na.rm = TRUE) + sum(reg3$daysreg_11[which(reg3$sex == "M")], na.rm = TRUE))/365
+male.person.years.2012 <- (sum(reg1$daysreg_12[which(reg1$sex == "M")], na.rm = TRUE) + sum(reg3$daysreg_12[which(reg3$sex == "M")], na.rm = TRUE))/365
+male.person.years.2013 <- (sum(reg1$daysreg_13[which(reg1$sex == "M")], na.rm = TRUE) + sum(reg3$daysreg_13[which(reg3$sex == "M")], na.rm = TRUE))/365
+male.person.years.2014 <- (sum(reg1$daysreg_14[which(reg1$sex == "M")], na.rm = TRUE) + sum(reg3$daysreg_14[which(reg3$sex == "M")], na.rm = TRUE))/365
+
+total.male.person.years <- c(male.person.years.2005, male.person.years.2006, male.person.years.2007, male.person.years.2008, male.person.years.2009, male.person.years.2010, male.person.years.2011, male.person.years.2012, male.person.years.2013, male.person.years.2014)
+
+female.person.years.2005 <- (sum(reg1$daysreg_05[which(reg1$sex == "F")], na.rm = TRUE) + sum(reg3$daysreg_05[which(reg3$sex == "F")], na.rm = TRUE))/365
+female.person.years.2006 <- (sum(reg1$daysreg_06[which(reg1$sex == "F")], na.rm = TRUE) + sum(reg3$daysreg_06[which(reg3$sex == "F")], na.rm = TRUE))/365
+female.person.years.2007 <- (sum(reg1$daysreg_07[which(reg1$sex == "F")], na.rm = TRUE) + sum(reg3$daysreg_07[which(reg3$sex == "F")], na.rm = TRUE))/365
+female.person.years.2008 <- (sum(reg1$daysreg_08[which(reg1$sex == "F")], na.rm = TRUE) + sum(reg3$daysreg_08[which(reg3$sex == "F")], na.rm = TRUE))/365
+female.person.years.2009 <- (sum(reg1$daysreg_09[which(reg1$sex == "F")], na.rm = TRUE) + sum(reg3$daysreg_09[which(reg3$sex == "F")], na.rm = TRUE))/365
+female.person.years.2010 <- (sum(reg1$daysreg_10[which(reg1$sex == "F")], na.rm = TRUE) + sum(reg3$daysreg_10[which(reg3$sex == "F")], na.rm = TRUE))/365
+female.person.years.2011 <- (sum(reg1$daysreg_11[which(reg1$sex == "F")], na.rm = TRUE) + sum(reg3$daysreg_11[which(reg3$sex == "F")], na.rm = TRUE))/365
+female.person.years.2012 <- (sum(reg1$daysreg_12[which(reg1$sex == "F")], na.rm = TRUE) + sum(reg3$daysreg_12[which(reg3$sex == "F")], na.rm = TRUE))/365
+female.person.years.2013 <- (sum(reg1$daysreg_13[which(reg1$sex == "F")], na.rm = TRUE) + sum(reg3$daysreg_13[which(reg3$sex == "F")], na.rm = TRUE))/365
+female.person.years.2014 <- (sum(reg1$daysreg_14[which(reg1$sex == "F")], na.rm = TRUE) + sum(reg3$daysreg_14[which(reg3$sex == "F")], na.rm = TRUE))/365
+
+total.female.person.years <- c(female.person.years.2005, female.person.years.2006, female.person.years.2007, female.person.years.2008, female.person.years.2009, female.person.years.2010, female.person.years.2011, female.person.years.2012, female.person.years.2013, female.person.years.2014)
+
+
+AU.female <- AU.data[which(AU.data$sex == "F"), ]
+AU.male <- AU.data[which(AU.data$sex == "M"), ]
+
+male.num.AU <- c(length(which(AU.male$AU_year == "2005")), length(which(AU.male$AU_year == "2006")), length(which(AU.male$AU_year == "2007")), length(which(AU.male$AU_year == "2008")), length(which(AU.male$AU_year == "2009")), length(which(AU.male$AU_year == "2010")), length(which(AU.male$AU_year == "2011")), length(which(AU.male$AU_year == "2012")), length(which(AU.male$AU_year == "2013")), length(which(AU.male$AU_year == "2014")))
+
+
+male.incidence <- male.num.AU/total.male.person.years * 100000
+male.incidence.std.err <- sqrt(male.num.AU)/total.male.person.years * 100000
+
+female.num.AU <- c(length(which(AU.female$AU_year == "2005")), length(which(AU.female$AU_year == "2006")), length(which(AU.female$AU_year == "2007")), length(which(AU.female$AU_year == "2008")), length(which(AU.female$AU_year == "2009")), length(which(AU.female$AU_year == "2010")), length(which(AU.female$AU_year == "2011")), length(which(AU.female$AU_year == "2012")), length(which(AU.female$AU_year == "2013")), length(which(AU.female$AU_year == "2014")))
+
+female.incidence <- female.num.AU/total.female.person.years * 100000
+
+female.incidence.std.err <- sqrt(female.num.AU)/total.female.person.years * 100000
+
+incidence.data <- data.frame(overall = incidence, overall_stderr = incidence.std.err, male = male.incidence, male_stderr = male.incidence.std.err, female = female.incidence, female_stderr = female.incidence.std.err)
+rownames(incidence.data) <- c("2005", "2006", "2007", "2008", "2009", "2010", "2011", "2012", "2013", "2014")
+
+
+exposed.AU <- AU.data[which(AU.data$studyid %in% panorama.no.botulism.est$studyid), ]
+unexposed.AU <- AU.data[-which(AU.data$studyid %in% panorama.no.botulism$studyid), ]
+
+reg1.exposed <- reg1[which(reg1$studyid %in% panorama.no.botulism.est$studyid), ]
+
+exposed.person.years.2005 <- sum(reg1.exposed$daysreg_05,na.rm = TRUE)/365
+exposed.person.years.2006 <- sum(reg1.exposed$daysreg_06,na.rm = TRUE)/365
+exposed.person.years.2007 <- sum(reg1.exposed$daysreg_07,na.rm = TRUE)/365
+exposed.person.years.2008 <- sum(reg1.exposed$daysreg_08,na.rm = TRUE)/365
+exposed.person.years.2009 <- sum(reg1.exposed$daysreg_09,na.rm = TRUE)/365
+exposed.person.years.2010 <- sum(reg1.exposed$daysreg_10,na.rm = TRUE)/365
+exposed.person.years.2011 <- sum(reg1.exposed$daysreg_11,na.rm = TRUE)/365
+exposed.person.years.2012 <- sum(reg1.exposed$daysreg_12,na.rm = TRUE)/365
+exposed.person.years.2013 <- sum(reg1.exposed$daysreg_13,na.rm = TRUE)/365
+exposed.person.years.2014 <- sum(reg1.exposed$daysreg_14,na.rm = TRUE)/365
+
+
+exposed.person.years <- c(exposed.person.years.2005, exposed.person.years.2006, exposed.person.years.2007, exposed.person.years.2008, exposed.person.years.2009, exposed.person.years.2010, exposed.person.years.2011, exposed.person.years.2012, exposed.person.years.2013, exposed.person.years.2014)
+unexposed.person.years <- total.person.years - exposed.person.years
+year <- c("2005", "2006", "2007", "2008", "2009", "2010", "2011", "2012", "2013", "2014")
+exposed.num.AU <- numeric(10)
+unexposed.num.AU <- numeric(10)
+for(i in 1:length(exposed.num.AU)){
+  exposed.num.AU[i] <- sum(exposed.AU$AU_year == year[i])
+  unexposed.num.AU[i] <- sum(unexposed.AU$AU_year == year[i])
+}
+
+exposed.incidence <- exposed.num.AU/exposed.person.years * 100000
+unexposed.incidence <- unexposed.num.AU/unexposed.person.years * 100000
+exposed.incidence.std.err <- sqrt(exposed.num.AU)/exposed.person.years * 100000
+unexposed.incidence.std.err <- sqrt(unexposed.num.AU)/unexposed.person.years * 100000
+incidence.data <- round(cbind(incidence.data, exposed.incidence, exposed.incidence.std.err, unexposed.incidence, unexposed.incidence.std.err), 2)
+colnames(incidence.data) <- c("Overall", "Overall Std Err", "Male", "Male Std Err", "Female", "Female Std Err", "Exposed", "Exposed Std Err", "Unexposed", "Unexposed Std Err")
+
+knitr::kable(incidence.data, caption = "Incidence per 100,000 person years")
+```

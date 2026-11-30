@@ -1,0 +1,73 @@
+---
+title: "AS RR Estimates for PAFs"
+output: word_document
+date: "`r format(Sys.time(), '%B %d, %Y')`"
+knit: (function(inputFile, encoding) { rmarkdown::render(inputFile, encoding = encoding, output_file = file.path("R:/bcrandles-15-180/Rheumatological/Results", format(Sys.time(), "%d-%m-%Y %Hh%Mm%Ss AS HR Model for PAFs V2.docx")))})
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE, cache = FALSE, cache.lazy = FALSE)
+knitr::opts_knit$set(root.dir = "R:/bcrandles-15-180/Rheumatological/")
+### Set working directory for all analyses
+```
+
+```{r}
+### Purpose: run survival model for ankylosing spondylitis PAFs 
+###         Divided into 13 exposures + potential exposures
+### Author: Bryn Crandles
+### R version: 4.0.5
+### Date: August 2023
+
+
+rm(list = ls())
+library(survival)
+library(ggplot2)
+library(ggpubr)
+library(survminer)
+library(gtsummary)
+library(dplyr)
+
+#RA.surv.data <- readr::read_csv("Data/AKI_surv_data_for_RR_est_for_PAF_2023-06-13.csv")
+AS.surv.data <- readr::read_csv("Data/11-08-2023 10h17m02s AS Survival Data for PAFs.csv")
+#colnames(RA.surv.data)
+
+
+AS.surv.data <- AS.surv.data %>% mutate(typhi_or_paratyphi = ifelse(typhi == 1 | paratyphi == 1, 1, 0))
+AS.surv.data$start2 <- AS.surv.data$tstart
+AS.surv.data$start2[which(AS.surv.data$start2 < 0)] <- 0
+AS.surv.data$stop2 <- AS.surv.data$tstop
+AS.surv.data$stop2[which(AS.surv.data$stop2 < 0)] <- 0
+
+
+AS.surv.data.2 <- AS.surv.data[which(AS.surv.data$sex == "M" | AS.surv.data$sex == "F"), ]
+AS.surv.data.3 <- AS.surv.data.2[which(AS.surv.data.2$start2 < AS.surv.data.2$stop2), ]
+
+AS.surv.data.3$campy <- as.factor(AS.surv.data.3$campy)
+
+# AS.surv.data.4 <- AU.surv.data.3 %>% mutate(across(c(sex, campy, salmonella, paAUtyphi, typhi, yersinia, shigella, crypto, cyclospoAU, hepA, giardia, listeria, STEC, vibrio, potexp, CCI, income_band), as.factor))
+# AU.surv.data.4$sex <- relevel(AU.surv.data.4$sex, ref = "M")
+# 
+
+AS.surv.data.4 <- AS.surv.data.3 %>% mutate(across(c(sex, campy, salmonella, typhi_or_paratyphi, yersinia, shigella, crypto, cyclospora, hepA, giardia, listeria, STEC, vibrio, potexp, CCI, income_band), as.factor))
+AS.surv.data.4$sex <- relevel(AS.surv.data.4$sex, ref = "M")
+
+```
+
+
+
+```{r}
+# with negative start times removed
+# AS.reg <- coxph(Surv(start2, stop2, AS_event) ~ campy + salmonella + paratyphi + typhi + yersinia + shigella + crypto + cyclospoAS + hepA + giardia + listeria + STEC + vibrio + potexp + (sex) + (income_band) + (CCI), data = RA.surv.data.4, cluster = studyid, control = coxph.control(timefix = F)) %>% 
+#   gtsummary::tbl_regression(exp = TRUE)
+
+AS.reg <- coxph(Surv(start2, stop2, status) ~ campy + salmonella + typhi_or_paratyphi + yersinia + shigella + crypto + cyclospora + hepA + giardia + listeria + STEC + vibrio + potexp + (sex) + (income_band) + (CCI), data = AS.surv.data.4, cluster = studyid, control = coxph.control(timefix = F)) %>% 
+  gtsummary::tbl_regression(exp = TRUE)
+
+AS.reg
+
+# gt::gtsave(as_gt(RA.reg), filename = paste0("Code/PAFs-with-HR/RA_surv_results_for_PAF_with_paratyphi_typhi_together_", Sys.Date(), ".html"))
+
+```
+
+
+

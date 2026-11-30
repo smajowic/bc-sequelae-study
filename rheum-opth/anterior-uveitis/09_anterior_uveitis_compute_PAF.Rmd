@@ -1,0 +1,115 @@
+---
+title: "AU PAFs with Adjusted RRs using HRs"
+output: word_document
+date: "`r format(Sys.time(), '%B %d, %Y')`"
+knit: (function(inputFile, encoding) { rmarkdown::render(inputFile, encoding = encoding, output_file = file.path("R:/bcrandles-15-180/Rheumatological/Results", format(Sys.time(), "%d-%m-%Y %Hh%Mm%Ss AU PAFs.docx")))})
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE, cache = FALSE, cache.lazy = FALSE)
+knitr::opts_knit$set(root.dir = "R:/bcrandles-15-180/Rheumatological/")
+### Set working directory for all analyses
+```
+
+```{r}
+### Purpose: compute adjusted PAFs for AU
+### Divide into 13 exposures + potential exposures
+### Author: Bryn Crandles
+### R version: 4.0.5
+### Date: August 2023
+
+### calculate prevalence of exposed among RA cases
+library(dplyr)
+AU <- read.csv("Data/09-08-2023 09h41m03s AU Study Period Episodes V2.csv")
+
+
+
+panorama <- read.csv("R:/bcrandles-15-180/Data-Transfers/Panorama/panorama_final.csv")
+panorama$onset_data_estimate <- as.Date(panorama$onset_data_estimate, tryFormats = c("%m/%d/%y"))
+
+
+panorama.est.possible <- panorama %>% filter(SURV_CONDITION != "Listeria Infection (invasive)" & SURV_CONDITION != "Vibrio parahaemolyticus" & SURV_CONDITION != "Hepatitis A" & SURV_CONDITION != "Botulism")
+
+
+AU.pano <- left_join(AU, panorama.est.possible, by = "studyid") %>% mutate(time_from_FBI_to_AU = as.Date(AU_date) - as.Date(onset_data_estimate)) 
+
+AU.causal <- AU.pano %>% filter(time_from_FBI_to_AU >= 0 & time_from_FBI_to_AU <= 365.25/2)  
+
+FBI.causal <- AU.causal$SURV_CONDITION
+
+
+panorama.AU.count <- data.frame(table(FBI.causal)) %>% rename(SURV_CONDITION = FBI.causal, n_AU_and_FBI = Freq) %>% mutate(prop_AU = n_AU_and_FBI/nrow(AU))
+#str(panorama.RA.count)
+panorama.AU.count$SURV_CONDITION <- as.character(panorama.AU.count$SURV_CONDITION)
+# panorama.RA <- left_join(RA.causal, panorama, by = "studyid") %>% filter(!is.na(SURV_CONDITION))
+# panorama.RA.count <- panorama.RA %>% group_by(SURV_CONDITION) %>% summarise(n_RA_and_FBI = n_distinct(studyid))
+# panorama.RA.count <- panorama.RA.count %>% mutate(prop_RA = n_RA_and_FBI/nrow(RA))
+
+
+
+### add potexp
+#potexp <- read.csv("R:/bcrandles-15-180/FBI-Manuscript/Revised-ICD-9-Codes/Data/potexp_new_visits_data_for_FBI_manu.csv")
+### new --- get only those potential infections that occur at diff time than reported infection 
+potexp <- read.csv("R:/bcrandles-15-180/FBI-Manuscript/Revised-ICD-9-Codes/Data/potexp_new_2023-06-14.csv")
+### remove episodes where there is already a reported infection prior.
+AU.data.2 <- left_join(AU, panorama.est.possible, by = "studyid")
+
+AU.data.2 <- AU.data.2 %>% mutate(time_from_FBI_to_AU = as.Date(AU_date) - as.Date(onset_data_estimate))
+
+AU.data.3 <- AU.data.2 %>% filter(time_from_FBI_to_AU >= 0 & time_from_FBI_to_AU <= 365.25/2)
+AU.data.3$flag <- 1
+
+### distinct AU episodes that have FBI prior
+AU.data.3  <- AU.data.3 %>% select(studyid, AU_date, flag) %>% distinct()
+
+AU.data.4 <- left_join(AU, AU.data.3, by = c("studyid", "AU_date"))
+
+
+potexp.AU.data.4 <- left_join(potexp, AU.data.4, by = "studyid")
+potexp.AU.data.4 <- potexp.AU.data.4 %>% mutate(time_from_potexp_to_AU = as.Date(AU_date) - as.Date(date)) 
+potexp.AU.data.5 <- potexp.AU.data.4 %>% filter(time_from_potexp_to_AU >= 0 & time_from_potexp_to_AU <= 365.25/2)
+potexp.with.FBI.prior <- potexp.AU.data.5 %>% filter(flag == 1) %>% select(studyid, date, flag)
+
+potexp.new <- left_join(potexp, potexp.with.FBI.prior, by = c("studyid", "date")) %>% filter(is.na(flag)) 
+
+
+potexp.AU <- left_join(AU, potexp.new, by = "studyid")
+
+
+potexp.AU <- potexp.AU %>% filter(!is.na(date)) %>% mutate(time_from_potexp_to_AU = as.Date(AU_date) - as.Date(date)) 
+potexp.AU <- potexp.AU[which(potexp.AU$time_from_potexp_to_AU >=0 & potexp.AU$time_from_potexp_to_AU <= 365.25/2), ]
+potexp.AU$flag <- 0
+for(i in 2:nrow(potexp.AU)){
+  if(potexp.AU$studyid[i] == potexp.AU$studyid[i-1] & potexp.AU$date[i] == potexp.AU$date[i-1]){
+    potexp.AU$flag[i] <- 1
+  }
+}
+
+potexp.AU$flag2 <- 0
+for(i in 2:nrow(potexp.AU)){
+  if(potexp.AU$studyid[i] == potexp.AU$studyid[i-1] & potexp.AU$AU_date[i] == potexp.AU$AU_date[i-1]){
+    potexp.AU$flag2[i] <- 1
+  }
+}
+
+potexp.AU <- potexp.AU %>% filter(flag == 0 & flag2 == 0)
+
+potexp.AU.count <- data.frame(SURV_CONDITION = "Potential Exposure", n_AU_and_FBI = nrow(potexp.AU), prop_AU = nrow(potexp.AU)/nrow(AU))
+
+### HRs from model output (RA_Survival_Model_for_PAF_V2.Rmd) 
+AU.HR <- data.frame(SURV_CONDITION = c(panorama.AU.count$SURV_CONDITION, "Potential Exposure"))
+AU.HR <- AU.HR %>% mutate(HR = c(2.18, 2.68, 0.93, 0.69, 1.69, 2.14, 1.16, 1.55))
+
+AU.PAF.df <- left_join(rbind(panorama.AU.count, potexp.AU.count), AU.HR, by = "SURV_CONDITION")
+AU.PAF.df <- AU.PAF.df %>% mutate(PAF = paste0(round(prop_AU * (1 - 1/HR) * 100, 3), "%")) 
+
+
+AU.PAF.df$masked_PAF <- AU.PAF.df$PAF
+mask.ind <- which(AU.PAF.df$n_AU_and_FBI <= 5 & AU.PAF.df$n_AU_and_FBI >= 1)
+AU.PAF.df$masked_PAF[mask.ind] <- paste0(round((1/nrow(AU)) * (1 - 1/AU.PAF.df$HR[mask.ind]) * 100, 3), " to ", round((5/nrow(AU)) * (1 - 1/AU.PAF.df$HR[mask.ind]) * 100, 3), "%")
+mask.ind.HR <- which(AU.PAF.df$HR == 0)
+AU.PAF.df$masked_PAF[mask.ind.HR] <- "-"
+AU.PAF.df.2 <- AU.PAF.df %>% select(SURV_CONDITION, PAF = masked_PAF) 
+
+knitr::kable(AU.PAF.df.2)
+```

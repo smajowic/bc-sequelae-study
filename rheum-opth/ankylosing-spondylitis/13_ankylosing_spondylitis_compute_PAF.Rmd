@@ -1,0 +1,79 @@
+---
+title: "AS PAFs with Adjusted RRs using HRs"
+output: word_document
+date: "`r format(Sys.time(), '%B %d, %Y')`"
+knit: (function(inputFile, encoding) { rmarkdown::render(inputFile, encoding = encoding, output_file = file.path("R:/bcrandles-15-180/Rheumatological/Results", format(Sys.time(), "%d-%m-%Y %Hh%Mm%Ss AS PAFs.docx")))})
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE, cache = FALSE, cache.lazy = FALSE)
+knitr::opts_knit$set(root.dir = "R:/bcrandles-15-180/Rheumatological/")
+### Set working directory for all analyses
+```
+
+```{r}
+
+### Purpose: compute PAFs for ankylosing spondylitis using adjusted HRs
+###         Divided into 13 exposures + potential exposures
+### Author: Bryn Crandles
+### R version: 4.0.5
+### Date: August 2023
+
+### calculate prevalence of exposed among AS cases
+
+library(dplyr)
+rm(list = ls())
+AS <- read.csv("Data/09-08-2023 11h43m12s AS Cohort V4.csv") %>% filter(wash_in == 0 & wash_out == 0) %>% filter(as.Date(AS_date) >= as.Date(reg_start_date_starting_2005))
+
+
+
+panorama <- read.csv("R:/bcrandles-15-180/Data-Transfers/Panorama/panorama_final.csv")
+panorama$onset_data_estimate <- as.Date(panorama$onset_data_estimate, tryFormats = c("%m/%d/%y"))
+
+
+panorama.est.possible <- panorama %>% filter(SURV_CONDITION != "Listeria Infection (invasive)" & SURV_CONDITION != "Vibrio parahaemolyticus" & SURV_CONDITION != "Hepatitis A" & SURV_CONDITION != "Botulism")
+
+
+AS.pano <- left_join(AS, panorama.est.possible, by = "studyid") %>% mutate(time_from_FBI_to_AS = as.Date(AS_date) - as.Date(onset_data_estimate)) 
+
+AS.causal <- AS.pano %>% filter(time_from_FBI_to_AS >= 0 & time_from_FBI_to_AS <= 84)  
+
+FBI.causal <- AS.causal$SURV_CONDITION
+
+
+panorama.AS.count <- data.frame(table(FBI.causal)) %>% rename(SURV_CONDITION = FBI.causal, n_AS_and_FBI = Freq) %>% mutate(prop_AS = n_AS_and_FBI/nrow(AS))
+#str(panorama.RA.count)
+panorama.AS.count$SURV_CONDITION <- as.character(panorama.AS.count$SURV_CONDITION)
+# panorama.RA <- left_join(RA.causal, panorama, by = "studyid") %>% filter(!is.na(SURV_CONDITION))
+# panorama.RA.count <- panorama.RA %>% group_by(SURV_CONDITION) %>% summarise(n_RA_and_FBI = n_distinct(studyid))
+# panorama.RA.count <- panorama.RA.count %>% mutate(prop_RA = n_RA_and_FBI/nrow(RA))
+
+
+
+### add potexp
+#potexp <- read.csv("R:/bcrandles-15-180/FBI-Manuscript/Revised-ICD-9-Codes/Data/potexp_new_visits_data_for_FBI_manu.csv")
+### new --- get only those potential infections that occur at diff time than reported infection 
+potexp <- read.csv("R:/bcrandles-15-180/FBI-Manuscript/Revised-ICD-9-Codes/Data/potexp_new_2023-06-14.csv")
+### remove episodes where there is already a reported infection prior
+potexp <- potexp %>% filter(!(studyid %in% AS.causal$studyid))
+potexp.AS <- left_join(potexp, AS, by = "studyid") %>% mutate(time_from_potexp_to_AS = as.Date(AS_date) - as.Date(date)) %>% filter(time_from_potexp_to_AS >= 0 & time_from_potexp_to_AS <= 84)
+
+potexp.AS.count <- data.frame(SURV_CONDITION = "Potential Exposure", n_AS_and_FBI = nrow(potexp.AS), prop_AS = nrow(potexp.AS)/nrow(AS))
+
+### HRs from model output (RA_Survival_Model_for_PAF_V2.Rmd) 
+AS.HR <- data.frame(SURV_CONDITION = c(panorama.AS.count$SURV_CONDITION, "Potential Exposure"))
+AS.HR <- AS.HR %>% mutate(HR = c(1.89, 2.82, 6.86, 8.36, 3.02, 3.15))
+
+AS.PAF.df <- left_join(rbind(panorama.AS.count, potexp.AS.count), AS.HR, by = "SURV_CONDITION")
+AS.PAF.df <- AS.PAF.df %>% mutate(PAF = paste0(round(prop_AS * (1 - 1/HR) * 100, 3), "%")) 
+
+
+AS.PAF.df$masked_PAF <- AS.PAF.df$PAF
+mask.ind <- which(AS.PAF.df$n_AS_and_FBI <= 5 & AS.PAF.df$n_AS_and_FBI >= 1)
+AS.PAF.df$masked_PAF[mask.ind] <- paste0(round((1/nrow(AS)) * (1 - 1/AS.PAF.df$HR[mask.ind]) * 100, 3), " to ", round((5/nrow(AS)) * (1 - 1/AS.PAF.df$HR[mask.ind]) * 100, 3), "%")
+mask.ind.HR <- which(AS.PAF.df$HR == 0)
+AS.PAF.df$masked_PAF[mask.ind.HR] <- "-"
+AS.PAF.df.2 <- AS.PAF.df %>% select(SURV_CONDITION, PAF = masked_PAF) 
+
+knitr::kable(AS.PAF.df.2)
+```

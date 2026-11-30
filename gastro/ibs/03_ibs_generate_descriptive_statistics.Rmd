@@ -1,0 +1,1564 @@
+---
+title: "IBS Analysis"
+output: word_document
+knit: (function(inputFile, encoding) { rmarkdown::render(inputFile, encoding = encoding, output_file = file.path("R:/bcrandles-15-180/Gastro/Gastro-V2/Results", format(Sys.time(), "%d-%m-%Y %Hh%Mm%Ss IBS Analysis V3.docx")))})
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, message = FALSE)
+knitr::opts_knit$set(root.dir = "R:/bcrandles-15-180/Gastro/Gastro-V2")
+### Set working directory for all analyses 
+```
+
+```{r}
+### Purpose: generate descriptive statistics for those with IBS
+###     people in panorama with IBS - REVISED WASH-IN
+###     With new data - revised reg start date 
+###     REVISED --- CODING ERROR AGAIN!!!
+###     REVISION JULY 2023 - (1) REMOVE THOSE DIAGNOSED WITH ONE OF 8 EXCLUSIONS IN
+###     THE YEARS 2003-2014 AND REMOVE THOSE DIAGNOSED IN 2003-2007
+###     REVISION AUGUST 2023: REMOVE MSP VISITS WITH SERVUNITS <= 0
+### Author: Bryn Crandles
+### R version: 4.0.5
+### Date: August 2023
+
+rm(list = ls())
+
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+
+
+IBS.data <- read.csv("Data/19-08-2023 17h13m43s IBS Revised Wash In Years 2008-2014 V3.csv")
+
+
+### re-calculate age group
+IBS.data$IBS_age_group_new <- ifelse(IBS.data$IBS_age < 2, " < 2", 
+                                     ifelse(IBS.data$IBS_age >= 2 & IBS.data$IBS_age < 20, "2-19",
+                                            ifelse(IBS.data$IBS_age >= 20 & IBS.data$IBS_age < 30, "20-29", 
+                                                   ifelse(IBS.data$IBS_age >= 30 & IBS.data$IBS_age < 40, "30-39", 
+                                                          ifelse(IBS.data$IBS_age >= 40 & IBS.data$IBS_age < 50, "40-49", 
+                                                                 ifelse(IBS.data$IBS_age >= 50 & IBS.data$IBS_age < 60, "50-59",
+                                                                        ifelse(IBS.data$IBS_age >= 60 & IBS.data$IBS_age < 70, "60-69",
+                                                                               ifelse(IBS.data$IBS_age >= 70 & IBS.data$IBS_age < 80,
+                                                                                      "70-79", ifelse(IBS.data$IBS_age >= 80, "80+",
+                                                                                                      NA)))))))))
+
+
+
+
+num.IBS <- nrow(IBS.data)
+panorama <- read.csv("R:/bcrandles-15-180/Data-Transfers/Panorama/panorama_final.csv")
+# format date
+panorama$onset_data_estimate <- as.Date(panorama$onset_data_estimate, tryFormats = c("%m/%d/%y"))
+
+
+panorama.no.botulism <- panorama[-which(panorama$SURV_CONDITION == "Botulism"), ]
+
+
+### people with IBS that had an an infection
+
+panorama.IBS <- panorama.no.botulism[which(panorama.no.botulism$studyid %in% IBS.data$studyid), ]
+
+```
+
+- There were `r num.IBS` individuals that met the definition for an incident case of IBS in the years 2008-2014. I.e., either:
+1. Had at least 5 years between their registry start date and IBS diagnosis
+2. Were 5 years old or younger, but had registry data from birth, with no previous IBS  (in the years 2008-2014)
+
+```{r}
+num.IBS.FBI <- length(unique(panorama.IBS$studyid))
+percent.IBS.FBI <- length(unique(panorama.IBS$studyid))/nrow(IBS.data) * 100
+
+
+### who had causal IBS?
+
+panorama.IBS <- left_join(panorama.IBS, IBS.data, by = "studyid")
+panorama.IBS <- panorama.IBS[order(panorama.IBS$studyid, panorama.IBS$onset_data_estimate), ]
+panorama.IBS$time_from_FBI_to_IBS <- as.Date(panorama.IBS$IBS_date) - as.Date(panorama.IBS$onset_data_estimate)
+
+panorama.IBS$causal <- 0
+
+panorama.IBS$causal[which(panorama.IBS$time_from_FBI_to_IBS >= 365.25/2)] <- 1
+
+```
+
+
+- There were `r num.IBS.FBI` out of `r num.IBS` (`r round(percent.IBS.FBI, 1)`%) people with IBS and panorama (ever) in the study.
+
+
+
+```{r}
+num.causal.IBS <- length(unique(panorama.IBS$studyid[which(panorama.IBS$causal == 1)]))
+
+percent.causal.IBS.total <- round(length(unique(panorama.IBS$studyid[which(panorama.IBS$causal == 1)]))/nrow(IBS.data) * 100, 1)
+
+percent.causal.IBS.FBI <- round(length(unique(panorama.IBS$studyid[which(panorama.IBS$causal == 1)]))/length(unique(panorama.IBS$studyid)) * 100, 1)
+
+num.causal.FBI <- sum(panorama.IBS$causal)
+
+
+
+IBS.pano.timeline <- data.frame(studyid = unique(panorama.IBS$studyid), FBI1 = numeric(length(unique(panorama.IBS$studyid))), FBI2 = numeric(length(unique(panorama.IBS$studyid))), FBI3 = numeric(length(unique(panorama.IBS$studyid))), FBI4 = numeric(length(unique(panorama.IBS$studyid))), FBI5 = numeric(length(unique(panorama.IBS$studyid))),
+                                   FBI1_date = numeric(length(unique(panorama.IBS$studyid))), FBI2_date = numeric(length(unique(panorama.IBS$studyid))), FBI3_date = numeric(length(unique(panorama.IBS$studyid))), FBI4_date = numeric(length(unique(panorama.IBS$studyid))), FBI5_date = numeric(length(unique(panorama.IBS$studyid))),
+                                   FBI1_age = numeric(length(unique(panorama.IBS$studyid))), FBI2_age = numeric(length(unique(panorama.IBS$studyid))), FBI3_age = numeric(length(unique(panorama.IBS$studyid))), FBI4_age = numeric(length(unique(panorama.IBS$studyid))), FBI5_age = numeric(length(unique(panorama.IBS$studyid))),
+                                   IBS_date = numeric(length(unique(panorama.IBS$studyid))),IBS_age = numeric(length(unique(panorama.IBS$studyid))), IBS_age_group = numeric(length(unique(panorama.IBS$studyid))),
+                                   sex = numeric(length(unique(panorama.IBS$studyid))))
+
+panorama.IBS.studyid <- unique(panorama.IBS$studyid)
+
+for(i in 1:length(unique(panorama.IBS$studyid))){
+  IBS.pano.timeline[i, 1] <- panorama.IBS.studyid[i]
+  temp <- panorama.IBS[which(panorama.IBS$studyid == panorama.IBS.studyid[i]), ]
+  temp <- temp[order(temp$onset_data_estimate), ]
+  IBS.pano.timeline[i, 2] <- temp$SURV_CONDITION[1]
+  IBS.pano.timeline[i, 3] <- temp$SURV_CONDITION[2]
+  IBS.pano.timeline[i, 4] <- temp$SURV_CONDITION[3]
+  IBS.pano.timeline[i, 5] <- temp$SURV_CONDITION[4]
+  IBS.pano.timeline[i, 6] <- temp$SURV_CONDITION[5]
+  IBS.pano.timeline[i, 7] <- as.character.Date(temp$onset_data_estimate[1])
+  IBS.pano.timeline[i, 8] <- as.character.Date(temp$onset_data_estimate[2])
+  IBS.pano.timeline[i, 9] <- as.character.Date(temp$onset_data_estimate[3])
+  IBS.pano.timeline[i, 10] <- as.character.Date(temp$onset_data_estimate[4])
+  IBS.pano.timeline[i, 11] <- as.character.Date(temp$onset_data_estimate[5])
+  IBS.pano.timeline[i, 12] <- (temp$fbi_age[1])
+  IBS.pano.timeline[i, 13] <- (temp$fbi_age[2])
+  IBS.pano.timeline[i, 14] <- (temp$fbi_age[3])
+  IBS.pano.timeline[i, 15] <- (temp$fbi_age[4])
+  IBS.pano.timeline[i, 16] <- (temp$fbi_age[5])
+  IBS.pano.timeline[i, 17] <- temp$IBS_date[1]
+  IBS.pano.timeline[i, 18] <- temp$IBS_age[1]
+  IBS.pano.timeline[i, 19] <- temp$IBS_age_group_new[1]
+  IBS.pano.timeline[i, 20] <- temp$sex.x[1]
+}
+
+
+# 
+# length(which(table(panorama.IBS$studyid) == 2))
+# length(which(table(panorama.IBS$studyid) == 3))
+# length(which(table(panorama.IBS$studyid) == 4))
+# length(which(table(panorama.IBS$studyid) == 5))
+# 
+# length(which(!is.na(IBS.pano.timeline$FBI2)))
+# length(which(!is.na(IBS.pano.timeline$FBI3)))
+
+
+IBS.pano.timeline$time_from_FBI1_to_IBS <- as.Date(IBS.pano.timeline$IBS_date) - as.Date(IBS.pano.timeline$FBI1_date)
+IBS.pano.timeline$time_from_FBI2_to_IBS <- as.Date(IBS.pano.timeline$IBS_date) - as.Date(IBS.pano.timeline$FBI2_date)
+IBS.pano.timeline$time_from_FBI3_to_IBS <- as.Date(IBS.pano.timeline$IBS_date) - as.Date(IBS.pano.timeline$FBI3_date)
+IBS.pano.timeline$time_from_FBI4_to_IBS <- as.Date(IBS.pano.timeline$IBS_date) - as.Date(IBS.pano.timeline$FBI4_date)
+IBS.pano.timeline$time_from_FBI5_to_IBS <- as.Date(IBS.pano.timeline$IBS_date) - as.Date(IBS.pano.timeline$FBI5_date)
+
+IBS.pano.timeline$time_from_FBI1_to_FBI2 <- as.Date(IBS.pano.timeline$FBI2_date) - as.Date(IBS.pano.timeline$FBI1_date)
+IBS.pano.timeline$time_from_FBI2_to_FBI3 <- as.Date(IBS.pano.timeline$FBI3_date) - as.Date(IBS.pano.timeline$FBI2_date)
+IBS.pano.timeline$time_from_FBI3_to_FBI4 <- as.Date(IBS.pano.timeline$FBI4_date) - as.Date(IBS.pano.timeline$FBI3_date)
+IBS.pano.timeline$time_from_FBI4_to_FBI5 <- as.Date(IBS.pano.timeline$FBI5_date) - as.Date(IBS.pano.timeline$FBI4_date)
+
+
+IBS.pano.causal.timeline <- IBS.pano.timeline[which(IBS.pano.timeline$time_from_FBI1_to_IBS >= 365.25/2), ]
+
+
+filename <- format(Sys.time(), "Data/%d-%m-%Y %Hh%Mm%Ss Causal IBS Timeline.csv")
+
+readr::write_csv(IBS.pano.causal.timeline, filename)
+
+
+#write.csv(IBS.pano.causal.timeline, paste0("R:/bcrandles-15-180/Gastro/Revised-Wash-In-Analysis/Data/IBS_causal_data_new_wash_in_", Sys.Date(), ".csv"))
+
+
+```
+
+- There were `r num.causal.IBS` people out of `r num.IBS` total people with IBS (`r percent.causal.IBS.total`%) that had `r num.causal.FBI` infections at least 6 months prior to IBS
+- There were `r num.causal.IBS` people out of `r num.IBS.FBI` total people with IBS (`r percent.causal.IBS.FBI`%) that had IBS at least 6 months after FBI
+
+
+```{r}
+
+### divide into one FBI, two FBI, three FBI, four FBI, five FBI
+IBS.pano.causal.timeline.one.FBI <- IBS.pano.causal.timeline[which(is.na(IBS.pano.causal.timeline$FBI2)), ]
+IBS.pano.causal.timeline.two.FBI <- IBS.pano.causal.timeline[which(!is.na(IBS.pano.causal.timeline$FBI2) & is.na(IBS.pano.causal.timeline$FBI3)), ]
+IBS.pano.causal.timeline.three.FBI <- IBS.pano.causal.timeline[which(!is.na(IBS.pano.causal.timeline$FBI2) & !is.na(IBS.pano.causal.timeline$FBI3) & is.na(IBS.pano.causal.timeline$FBI4)), ]
+IBS.pano.causal.timeline.four.FBI <- IBS.pano.causal.timeline[which(!is.na(IBS.pano.causal.timeline$FBI2) & !is.na(IBS.pano.causal.timeline$FBI3) & !is.na(IBS.pano.causal.timeline$FBI4) & is.na(IBS.pano.causal.timeline$FBI5)), ]
+### no one has four FBI
+IBS.pano.causal.timeline.five.FBI <- IBS.pano.causal.timeline[which(!is.na(IBS.pano.causal.timeline$FBI2) & !is.na(IBS.pano.causal.timeline$FBI3) & !is.na(IBS.pano.causal.timeline$FBI4) & !is.na(IBS.pano.causal.timeline$FBI5)), ]
+### no one has 5 FBI ANYMORE
+
+## infections in those with "associated FBI"
+## get all infections that are >= 6 months prior to IBS.
+FBI1.causal <- IBS.pano.causal.timeline$FBI1
+FBI2.causal <- IBS.pano.causal.timeline$FBI2[which(IBS.pano.causal.timeline$time_from_FBI2_to_IBS >= 365.25/2)]
+FBI3.causal <- IBS.pano.causal.timeline$FBI3[which(IBS.pano.causal.timeline$time_from_FBI3_to_IBS >= 365.25/2)]
+FBI4.causal <- IBS.pano.causal.timeline$FBI4[which(IBS.pano.causal.timeline$time_from_FBI4_to_IBS >= 365.25/2)]
+FBI5.causal <- IBS.pano.causal.timeline$FBI5[which(IBS.pano.causal.timeline$time_from_FBI5_to_IBS >= 365.25/2)]
+
+FBI.causal <- c(FBI1.causal, FBI2.causal, FBI3.causal, FBI4.causal, FBI5.causal)
+
+
+
+### median time from first FBI to IBS:
+
+med.time.days <- median(IBS.pano.causal.timeline$time_from_FBI1_to_IBS)
+range.time.days <-range(IBS.pano.causal.timeline$time_from_FBI1_to_IBS)
+
+### in years:
+
+med.time.years <- round(median(IBS.pano.causal.timeline$time_from_FBI1_to_IBS/365), 1)
+range.time.years <- round(range(IBS.pano.causal.timeline$time_from_FBI1_to_IBS/365), 1)
+
+
+```
+
+- Median (range) days from first FBI to IBS: `r med.time.days` (`r range.time.days[1]`, `r range.time.days[2]`)
+- Median (range) years from first FBI to IBS: `r med.time.years` (`r range.time.years[1]`, `r range.time.years[2]`)
+
+```{r}
+
+### histogram of time:
+IBS.pano.causal.timeline$time_from_FBI1_to_IBS_years <- as.numeric(IBS.pano.causal.timeline$time_from_FBI1_to_IBS/365)
+
+hist1 <- ggplot(IBS.pano.causal.timeline, aes(x = time_from_FBI1_to_IBS_years)) + 
+  geom_histogram(breaks = seq(0.5, 10, length.out = 10), fill = "gray", col = "black") +
+  theme_classic() + 
+  theme(plot.title = element_text(hjust = 0.5, size = 14), text = element_text(size = 14), axis.text.x = element_text(size = 14)) + 
+  ggtitle("Time from First Infection to IBS") + 
+  labs(x = "Years", y = "Frequency") +
+  xlim(0, 10)
+
+
+
+png(paste0("Results/IBS_Causal_Overall_Timing_V3_Revised_Wash_In_V3_", Sys.Date(), ".png"))
+ggplot(IBS.pano.causal.timeline, aes(x = time_from_FBI1_to_IBS_years)) +
+  geom_histogram(breaks = seq(0.5, 10, length.out = 10), fill = "gray", col = "black") +
+  theme_classic() +
+  theme(plot.title = element_text(hjust = 0.5, size = 14), text = element_text(size = 14), axis.text.x = element_text(size = 14)) +
+  ggtitle("Time from First Infection to IBS") +
+  labs(x = "Years", y = "Frequency") +
+  xlim(0, 10)
+dev.off()
+
+
+print(hist1)
+## make sure no counts < 6;
+# layer_data(hist1)
+
+
+IBS.pano.causal.timeline$yersinia <- "All n = 12 FBIs other than Yersinia"
+IBS.pano.causal.timeline$yersinia[which(IBS.pano.causal.timeline$FBI1 == "Yersinia infection")] <- "Yersinia"
+
+
+
+
+IBS.pano.causal.timeline$yersinia <- as.factor(IBS.pano.causal.timeline$yersinia)
+
+png(paste0("Results/IBS_yersinia_and_others_boxplot_V3_Revised_Wash_In_V3_", Sys.Date(), ".png"))
+ggplot(IBS.pano.causal.timeline, aes(x = yersinia, y = time_from_FBI1_to_IBS_years)) +
+  geom_boxplot(fill = "gray") +
+  theme_classic() +
+  theme(plot.title = element_text(hjust = 0.5, size = 14), text = element_text(size = 14), axis.text.x = element_text(size = 14), axis.text.y = element_text(size = 14)) +
+  ggtitle("Time from First Infection to IBS") +
+  labs(x = "", y = "Years")
+dev.off()
+```
+
+\newpage
+```{r}
+
+## infections in those with "associated FBI" -
+FBI.causal.freq <- as.data.frame(table(FBI.causal))
+FBI.causal.freq$FBI.causal <- as.character(FBI.causal.freq$FBI.causal)
+panorama.freq <- as.data.frame(table(panorama.no.botulism$SURV_CONDITION))
+panorama.freq$Var1 <- as.character(panorama.freq$Var1)
+
+FBI.causal.freq.2 <- data.frame(FBI = panorama.freq$Var1, Total = panorama.freq$Freq)
+FBI.causal.freq.2$IBS <- NA
+
+for(i in 1:nrow(FBI.causal.freq.2)){
+  FBI.causal.freq.2$IBS[i] <- ifelse(FBI.causal.freq.2$FBI[i] %in% FBI.causal.freq$FBI.causal, FBI.causal.freq$Freq[which(FBI.causal.freq$FBI.causal == FBI.causal.freq.2$FBI[i])], 0)
+}
+
+#str(FBI.causal.freq.2)
+FBI.causal.freq.2$Percent <- paste(as.character(round(FBI.causal.freq.2$IBS/FBI.causal.freq.2$Total * 100, 3)), "%", sep = "")
+
+FBI.causal.freq.2$IBS <- ifelse(FBI.causal.freq.2$IBS > 0 & FBI.causal.freq.2$IBS < 6, "1 to 5", FBI.causal.freq.2$IBS)
+FBI.causal.freq.2$Percent <- ifelse(FBI.causal.freq.2$IBS == "1 to 5", paste("<", as.character(round(6/FBI.causal.freq.2$Total* 100, 2)), "%", sep = ""), FBI.causal.freq.2$Percent)
+
+
+knitr::kable(FBI.causal.freq.2, caption = paste("Infections for the", num.causal.IBS, "People with FBI at least 6 months prior to IBS", sep = " "))
+# write.csv(FBI.causal.freq.2, "Revised-Wash-In-Analysis/Results/IBS_causal_infections_Revised_Wash_In_V2.csv")
+# 
+# 
+# ### proportion of IBS cases with >= 1 of 13 pathogens >= 6 months prior
+# 
+IBS.pano.causal.timeline.two.FBI.both.causal <- IBS.pano.causal.timeline.two.FBI[which(IBS.pano.causal.timeline.two.FBI$time_from_FBI2_to_IBS >= 365.25/2), ]
+#### coinfections
+#length(which(IBS.pano.causal.timeline.two.FBI.both.causal$time_from_FBI1_to_FBI2 <= 30))
+### at different times
+#length(which(IBS.pano.causal.timeline.two.FBI.both.causal$time_from_FBI1_to_FBI2 > 30))
+
+### FBIs for coinfections
+#IBS.pano.causal.timeline.two.FBI.both.causal[which(IBS.pano.causal.timeline.two.FBI.both.causal$time_from_FBI1_to_FBI2 <= 30) , c("FBI1", "FBI2")]
+
+### FBIs for different times
+#IBS.pano.causal.timeline.two.FBI.both.causal[which(IBS.pano.causal.timeline.two.FBI.both.causal$time_from_FBI1_to_FBI2 > 30) , c("FBI1", "FBI2")]
+
+
+
+### IBS after first FBI only.
+IBS.pano.causal.timeline.two.FBI.only.first.causal <- IBS.pano.causal.timeline.two.FBI[-which(IBS.pano.causal.timeline.two.FBI$time_from_FBI2_to_IBS >= 365.25/2), ]
+
+
+### For those with 3 FBI, IBS after 2 or 3 of their FBIs
+IBS.pano.causal.timeline.three.FBI.two.or.three.causal <- IBS.pano.causal.timeline.three.FBI[which(IBS.pano.causal.timeline.three.FBI$time_from_FBI2_to_IBS >= 365.25/2), ]
+
+
+### three FBI, where only the first one is >= 6 months prior to IBS.
+IBS.pano.causal.timeline.three.FBI.only.first.causal <- IBS.pano.causal.timeline.three.FBI[-which(IBS.pano.causal.timeline.three.FBI$time_from_FBI2_to_IBS >= 365.25/2), ]
+
+
+
+### people who have only one infection before IBS.
+single.infections <- as.data.frame(table(c(IBS.pano.causal.timeline.one.FBI$FBI1, IBS.pano.causal.timeline.two.FBI.only.first.causal$FBI1)))
+
+
+### people who have co infection with two or more infections before IBS.
+coinfection <- length(which(IBS.pano.causal.timeline.two.FBI.both.causal$time_from_FBI1_to_FBI2 <= 30))
+
+more.than.one.diff.times <- length(which(IBS.pano.causal.timeline.two.FBI.both.causal$time_from_FBI1_to_FBI2 > 30)) + nrow(IBS.pano.causal.timeline.three.FBI.two.or.three.causal) + nrow(IBS.pano.causal.timeline.five.FBI)
+
+
+#sum(single.infections$Freq) + coinfection + more.than.one.diff.times
+# 
+# 
+if(coinfection < 6){
+  coinfection <- "1 to 5"
+}
+
+
+
+if(more.than.one.diff.times < 6){
+  more.than.one.diff.times <- "1 to 5"
+}
+
+
+single.infections$Freq[which(single.infections$Freq > 0 & single.infections$Freq < 6)] <- "1 to 5"
+
+
+### who had potential exposures
+
+### New data set
+pot.exp <- read.csv("/bcrandles-15-180/FBI-Manuscript/Revised-ICD-9-Codes/Data/potexp_new_visits_data_for_FBI_manu.csv")[ , -1]
+
+
+### people with IBS who do not have FBI >= 6 months prior
+IBS.no.causal <- IBS.data[-which(IBS.data$studyid %in% IBS.pano.causal.timeline$studyid), ]
+
+#nrow(IBS.no.causal) + nrow(IBS.pano.causal.timeline)
+
+### Find IBS cases that have at least one potential exposure at least 6 months before IBS date
+IBS.potexp <- left_join(IBS.no.causal, pot.exp, by = "studyid" )
+### remove those without potential exposure
+IBS.potexp <- IBS.potexp[-which(is.na(IBS.potexp$date)), ]
+IBS.potexp$time_from_potexp_to_IBS <- as.Date(IBS.potexp$IBS_date) - as.Date(IBS.potexp$date)
+IBS.potexp <- IBS.potexp[which(IBS.potexp$time_from_potexp_to_IBS >= 365.25/2), ]
+
+# 
+# length(which(IBS.potexp$studyid %in% panorama.no.botulism$studyid))
+# 
+# length(which(IBS.potexp$studyid %in% panorama.IBS$studyid))
+# 
+num.people.potexp.IBS <- length(unique(IBS.potexp$studyid))
+num.potexp.IBS <- nrow(IBS.potexp)
+
+```
+
+<br>
+
+- An additional `r num.people.potexp.IBS` people had `r num.potexp.IBS` "potential infections" with codes for enteric infections in the absence of a reported, laboratory-confirmed infection $\geq$ 6 months prior to IBS
+
+<br>
+
+
+```{r}
+### how many were hospitalizations and physician visits
+IBS.potexp.table <- data.frame(Source = c("Hospitalizations", "Physician visits"), (table(IBS.potexp$source)))
+IBS.potexp.table <- IBS.potexp.table[ , -2]
+
+
+IBS.potexp.table$Percent <- round(IBS.potexp.table$Freq/sum(IBS.potexp.table$Freq) * 100, 2)
+
+
+knitr::kable(IBS.potexp.table)
+```
+
+
+\newpage
+
+```{r}
+
+Pathogen <- c(as.character(single.infections$Var1), "Co-infection with 2 FBIS", ">= 2 FBIs at different times", "Any of the above", ">= 1 Potential infection only", "None of the above")
+IBS.count <- c(single.infections$Freq,
+               coinfection,
+               more.than.one.diff.times,
+               nrow(IBS.pano.causal.timeline),
+               length(unique(IBS.potexp$studyid)),
+               nrow(IBS.data) - nrow(IBS.pano.causal.timeline) - length(unique(IBS.potexp$studyid)))
+
+IBS.proportion.table <- data.frame(Pathogen, IBS = IBS.count)
+IBS.proportion.table$Percent_IBS <- NA
+IBS.proportion.table$Percent_IBS[which(IBS.proportion.table$IBS != "1 to 5")] <- round(as.numeric(IBS.proportion.table$IBS[which(IBS.proportion.table$IBS != "1 to 5")])/nrow(IBS.data) * 100, 2)
+IBS.proportion.table$Percent_IBS[which(IBS.proportion.table$IBS == "1 to 5")] <- paste("<", round(6/nrow(IBS.data) * 100, 2), sep = "")
+
+
+knitr::kable(IBS.proportion.table, caption = "Proportions of IBS Cases with at least 1 FBI at least 6 months prior")
+
+# write.csv(IBS.proportion.table, "Revised-Wash-In-Analysis/Results/IBS_proportion_table_Revised_Wash_In_V2.csv")
+```
+
+\newpage
+
+
+```{r}
+# ## presence of FBI outside association window
+## in those with causal FBI
+
+## those with two FBI
+# length(which(IBS.pano.causal.timeline.two.FBI$time_from_FBI2_to_IBS >= 0 & IBS.pano.causal.timeline.two.FBI$time_from_FBI2_to_IBS < 365.25/2))
+
+# length(which(IBS.pano.causal.timeline.two.FBI$time_from_FBI2_to_IBS < 0))
+
+
+
+# length(which((IBS.pano.causal.timeline.three.FBI$time_from_FBI2_to_IBS >= 0 & IBS.pano.causal.timeline.three.FBI$time_from_FBI2_to_IBS < 365.25/2) | (IBS.pano.causal.timeline.three.FBI$time_from_FBI3_to_IBS >= 0 & IBS.pano.causal.timeline.three.FBI$time_from_FBI3_to_IBS < 365.25/2)))
+
+# length(which((IBS.pano.causal.timeline.three.FBI$time_from_FBI2_to_IBS < 0 ) | (IBS.pano.causal.timeline.three.FBI$time_from_FBI3_to_IBS < 0)))
+
+
+num.with.FBI.0.to.6.months.before.causal <- length(which(IBS.pano.causal.timeline.two.FBI$time_from_FBI2_to_IBS >= 0 & IBS.pano.causal.timeline.two.FBI$time_from_FBI2_to_IBS < 365.25/2))
+
+
+num.with.FBI.after.causal <- length(which(IBS.pano.causal.timeline.two.FBI$time_from_FBI2_to_IBS < 0)) 
+
+
+num.outside.window.causal <- c(num.with.FBI.0.to.6.months.before.causal, num.with.FBI.after.causal)
+
+num.outside.window.causal <- ifelse(num.outside.window.causal < 6, "1 to 5", num.outside.window.causal)
+
+
+percent.outside.window.causal <- c(round(num.with.FBI.0.to.6.months.before.causal/nrow(IBS.pano.causal.timeline) * 100, 2), round(num.with.FBI.after.causal/nrow(IBS.pano.causal.timeline)* 100, 2))
+
+
+percent.outside.window.causal <- ifelse(num.outside.window.causal == "1 to 5", paste0("<", round(6/nrow(IBS.pano.causal.timeline) * 100, 2)), percent.outside.window.causal)
+
+# 
+
+
+
+### In those without an FBI >= 6 months prior to IBS
+
+IBS.pano.no.causal.timeline <- IBS.pano.timeline[-which(IBS.pano.timeline$studyid %in% IBS.pano.causal.timeline$studyid), ]
+
+# length(which(!is.na(IBS.pano.no.causal.timeline$FBI2)))
+# length(which(!is.na(IBS.pano.no.causal.timeline$FBI5)))
+# length(which(!is.na(IBS.pano.no.causal.timeline$FBI4)))
+# length(which(!is.na(IBS.pano.no.causal.timeline$FBI3)))
+### no one has more than 2 FBI.
+
+
+# length(which((IBS.pano.no.causal.timeline$time_from_FBI1_to_IBS >= 0 & IBS.pano.no.causal.timeline$time_from_FBI1_to_IBS < 365.25/2) | (IBS.pano.no.causal.timeline$time_from_FBI2_to_IBS >= 0 & IBS.pano.no.causal.timeline$time_from_FBI2_to_IBS < 365.25/2) ))
+
+
+
+
+num.with.FBI.0.to.6.months.before.not.causal <- length(which((IBS.pano.no.causal.timeline$time_from_FBI1_to_IBS >= 0 & IBS.pano.no.causal.timeline$time_from_FBI1_to_IBS < 365.25/2) | (IBS.pano.no.causal.timeline$time_from_FBI2_to_IBS >= 0 & IBS.pano.no.causal.timeline$time_from_FBI2_to_IBS < 365.25/2) ))
+
+
+num.with.FBI.after.not.causal <- length(which((IBS.pano.no.causal.timeline$time_from_FBI1_to_IBS < 0) | (IBS.pano.no.causal.timeline$time_from_FBI2_to_IBS < 0) ))
+
+
+num.outside.window.not.causal <- c(num.with.FBI.0.to.6.months.before.not.causal, num.with.FBI.after.not.causal)
+
+num.outside.window.not.causal <- ifelse(num.outside.window.not.causal < 6, "1 to 5", num.outside.window.not.causal)
+
+percent.outside.window.not.causal <- round(num.outside.window.not.causal/(nrow(IBS.data) - nrow(IBS.pano.causal.timeline)) * 100, 2)
+
+
+percent.outside.window.not.causal <- ifelse(num.outside.window.not.causal == "1 to 5", paste0("<", round(6/nrow(IBS.pano.causal.not.timeline) * 100, 2)), percent.outside.window.not.causal)
+
+
+num.outside.window.df <- data.frame(Window = c("FBI 0 to 6 months before IBS", "FBI after IBS"), num.outside.window.causal, percent.outside.window.causal, num.outside.window.not.causal, percent.outside.window.not.causal)
+
+
+colnames(num.outside.window.df) <- c("Window", paste0("Those with FBI >= 6 months prior (n = ", nrow(IBS.pano.causal.timeline), ")"), paste0("Percent for n = ", nrow(IBS.pano.causal.timeline)),paste0("Those without FBI >= 6 months prior (n = ", nrow(IBS.data) - nrow(IBS.pano.causal.timeline), ")"), paste0("Percent for n = ", nrow(IBS.data) - nrow(IBS.pano.causal.timeline)))
+
+
+
+knitr::kable(num.outside.window.df, caption = "FBI Outside Association Window")
+# # write.csv(IBS.pano.causal.timeline, "Revised-Wash-In-Analysis/Data/IBS_causal_data_new_wash_in_V2.csv")
+```
+
+<br>
+
+### Incidence Rate Ratios
+
+```{r}
+
+reg.all <- readr::read_csv("Data/allreg_with_reg_start_and_end_date_May3.csv")
+
+reg.all$total_days_reg <- reg.all$daysreg_03 + reg.all$daysreg_04 + reg.all$daysreg_05 + reg.all$daysreg_06 + reg.all$daysreg_07 + reg.all$daysreg_08 + reg.all$daysreg_09 + reg.all$daysreg_10 + reg.all$daysreg_11 + reg.all$daysreg_12 + reg.all$daysreg_13 + reg.all$daysreg_14
+
+IBS.data$time_at_risk <- IBS.data$time_from_reg_start_to_IBS
+
+
+
+IBS.data.old <- read.csv("R:/bcrandles-15-180/Gastro/Gastro-V2/Data/19-08-2023 17h02m21s IBS All Data (with people with exclusions) 2003 to 2014 V2.csv")
+
+IBS.exclude.studyid <- IBS.data.old$studyid[-which(IBS.data.old$studyid %in% IBS.data$studyid)]
+
+
+panorama.with.reg <- left_join(panorama.no.botulism, reg.all, by = "studyid")
+
+panorama.with.reg.IBS.exclude <- panorama.with.reg[-which(panorama.with.reg$studyid %in% IBS.exclude.studyid), ]
+
+
+giardia <- panorama.with.reg.IBS.exclude[which(panorama.with.reg.IBS.exclude$SURV_CONDITION == "Giardia Infection"), ]
+salmonella <- panorama.with.reg.IBS.exclude[which(panorama.with.reg.IBS.exclude$SURV_CONDITION == "Salmonella Infection"), ]
+campy <- panorama.with.reg.IBS.exclude[which(panorama.with.reg.IBS.exclude$SURV_CONDITION == "Campylobacter Infection"), ]
+STEC <- panorama.with.reg.IBS.exclude[which(panorama.with.reg.IBS.exclude$SURV_CONDITION == "Escherichia coli Infection (shiga-toxigenic)"), ]
+paratyphi <- panorama.with.reg.IBS.exclude[which(panorama.with.reg.IBS.exclude$SURV_CONDITION == "Paratyphoid Fever"), ]
+typhi <- panorama.with.reg.IBS.exclude[which(panorama.with.reg.IBS.exclude$SURV_CONDITION == "Typhoid Fever"), ]
+vibrio <- panorama.with.reg.IBS.exclude[which(panorama.with.reg.IBS.exclude$SURV_CONDITION == "Vibrio parahaemolyticus"),]
+shigella <- panorama.with.reg.IBS.exclude[which(panorama.with.reg.IBS.exclude$SURV_CONDITION == "Shigella Infection"), ]
+yersinia <- panorama.with.reg.IBS.exclude[which(panorama.with.reg.IBS.exclude$SURV_CONDITION == "Yersinia infection"), ]
+crypto <- panorama.with.reg.IBS.exclude[which(panorama.with.reg.IBS.exclude$SURV_CONDITION == "Cryptosporidium Infection"), ]
+cyclospora <- panorama.with.reg.IBS.exclude[which(panorama.with.reg.IBS.exclude$SURV_CONDITION == "Cyclospora Infection"), ]
+hepA <- panorama.with.reg.IBS.exclude[which(panorama.with.reg.IBS.exclude$SURV_CONDITION == "Hepatitis A"), ]
+listeria <- panorama.with.reg.IBS.exclude[which(panorama.with.reg.IBS.exclude$SURV_CONDITION == "Listeria Infection (invasive)"), ]
+
+### remove duplicated study ids for people with each pathogen
+giardia <- giardia[order(giardia$studyid, giardia$onset_data_estimate),]
+giardia <- giardia[-which(duplicated(giardia$studyid)), ]
+
+
+salmonella <- salmonella[order(salmonella$studyid, salmonella$onset_data_estimate),]
+salmonella <- salmonella[-which(duplicated(salmonella$studyid)), ]
+
+
+campy <- campy[order(campy$studyid, campy$onset_data_estimate),]
+campy <- campy[-which(duplicated(campy$studyid)), ]
+
+vibrio <- vibrio[order(vibrio$studyid, vibrio$onset_data_estimate),]
+#any(duplicated(vibrio$studyid))
+
+shigella <- shigella[order(shigella$studyid, shigella$onset_data_estimate), ]
+shigella <- shigella[-which(duplicated(shigella$studyid)), ]
+
+
+paratyphi <- paratyphi[order(paratyphi$studyid, paratyphi$onset_data_estimate),]
+#any(duplicated(paratyphi$studyid))
+
+
+typhi <- typhi[order(typhi$studyid, typhi$onset_data_estimate),]
+#any(duplicated(typhi$studyid))
+
+#typhi <- typhi[-which(duplicated(typhi$studyid)), ]
+
+
+yersinia <- yersinia[order(yersinia$studyid, yersinia$onset_data_estimate), ]
+yersinia <- yersinia[-which(duplicated(yersinia$studyid)), ]
+
+STEC <- STEC[order(STEC$studyid, STEC$onset_data_estimate), ]
+#any(duplicated(STEC$studyid))
+
+crypto <- crypto[order(crypto$studyid, crypto$onset_data_estimate), ]
+#any(duplicated(crypto$studyid))
+
+#crypto <- crypto[-which(duplicated(crypto$studyid)), ]
+
+
+cyclospora <- cyclospora[order(cyclospora$studyid, cyclospora$onset_data_estimate), ]
+#any(duplicated(cyclospora$studyid))
+
+#any(duplicated(hepA$studyid))
+
+
+#any(duplicated(listeria$studyid))
+listeria <- listeria[order(listeria$studyid, listeria$onset_data_estimate), ]
+listeria <- listeria[-which(duplicated(listeria$studyid)), ]
+
+
+### join each pathogen data to IBS with registry
+
+giardia <- left_join(giardia, IBS.data, by = "studyid")
+
+
+salmonella <- left_join(salmonella, IBS.data, by = "studyid")
+
+campy <- left_join(campy, IBS.data, by = "studyid")
+
+vibrio <- left_join(vibrio, IBS.data, by = "studyid")
+
+
+
+STEC <- left_join(STEC, IBS.data, by = "studyid")
+
+
+yersinia <- left_join(yersinia, IBS.data, by = "studyid")
+
+shigella <- left_join(shigella, IBS.data, by = "studyid")
+
+
+typhi <- left_join(typhi, IBS.data, by = "studyid")
+
+
+
+paratyphi <- left_join(paratyphi, IBS.data, by = "studyid")
+
+
+crypto <- left_join(crypto, IBS.data, by = "studyid")
+
+
+cyclospora <- left_join(cyclospora, IBS.data, by = "studyid")
+
+
+hepA <- left_join(hepA, IBS.data, by = "studyid")
+
+listeria <- left_join(listeria, IBS.data, by = "studyid")
+```
+
+
+```{r}
+### divide into people who have pathogen and IBS (ever), and people with pathogen but no IBS
+giardia.with.IBS <- giardia[which(!is.na(giardia$IBS_date)),]
+giardia.without.IBS <- giardia[-which(!is.na(giardia$IBS_date)), ]
+
+salmonella.with.IBS <- salmonella[which(!is.na(salmonella$IBS_date)),]
+salmonella.without.IBS <- salmonella[-which(!is.na(salmonella$IBS_date)), ]
+
+campy.with.IBS <- campy[which(!is.na(campy$IBS_date)),]
+campy.without.IBS <- campy[-which(!is.na(campy$IBS_date)), ]
+
+crypto.with.IBS <- crypto[which(!is.na(crypto$IBS_date)), ]
+crypto.without.IBS <- crypto[-which(!is.na(crypto$IBS_date)), ]
+
+cyclospora.with.IBS <- cyclospora[which(!is.na(cyclospora$IBS_date)), ]
+cyclospora.without.IBS <- cyclospora[-which(!is.na(cyclospora$IBS_date)), ]
+
+shigella.with.IBS <- shigella[which(!is.na(shigella$IBS_date)), ]
+shigella.without.IBS <- shigella[-which(!is.na(shigella$IBS_date)), ]
+
+yersinia.with.IBS <- yersinia[which(!is.na(yersinia$IBS_date)), ]
+yersinia.without.IBS <- yersinia[-which(!is.na(yersinia$IBS_date)), ]
+
+STEC.with.IBS <- STEC[which(!is.na(STEC$IBS_date)), ]
+STEC.without.IBS <- STEC[-which(!is.na(STEC$IBS_date)), ]
+
+vibrio.with.IBS <- vibrio[which(!is.na(vibrio$IBS_date)), ]
+vibrio.without.IBS <- vibrio[-which(!is.na(vibrio$IBS_date)), ]
+
+paratyphi.with.IBS <- paratyphi[which(!is.na(paratyphi$IBS_date)), ]
+paratyphi.without.IBS <- paratyphi[-which(!is.na(paratyphi$IBS_date)), ]
+
+typhi.with.IBS <- typhi[which(!is.na(typhi$IBS_date)), ]
+typhi.without.IBS <- typhi[-which(!is.na(typhi$IBS_date)), ]
+
+hepA.with.IBS <- hepA[which(!is.na(hepA$IBS_date)),]
+hepA.without.IBS <- hepA[-which(!is.na(hepA$IBS_date)), ]
+
+
+listeria.with.IBS <- listeria[which(!is.na(listeria$IBS_date)), ]
+listeria.without.IBS <- listeria[-which(!is.na(listeria$IBS_date)), ]
+
+
+# any(is.na(giardia.with.IBS$time_at_risk))
+# any(is.na(salmonella.with.IBS$time_at_risk))
+# any(is.na(campy.with.IBS$time_at_risk))
+# any(is.na(shigella.with.IBS$time_at_risk))
+# any(is.na(yersinia.with.IBS$time_at_risk))
+# any(is.na(listeria.with.IBS$time_at_risk))
+# any(is.na(STEC.with.IBS$time_at_risk))
+# any(is.na(hepA.with.IBS$time_at_risk))
+# any(is.na(vibrio.with.IBS$time_at_risk))
+# any(is.na(paratyphi.with.IBS$time_at_risk))
+# any(is.na(typhi.with.IBS$time_at_risk))
+# any(is.na(crypto.with.IBS$time_at_risk))
+# any(is.na(cyclospora.with.IBS$time_at_risk))
+
+
+number.with.IBS.and.FBI <- c(nrow(campy.with.IBS), nrow(salmonella.with.IBS), nrow(paratyphi.with.IBS), 
+                             nrow(typhi.with.IBS), nrow(STEC.with.IBS), nrow(shigella.with.IBS), 
+                             nrow(hepA.with.IBS), nrow(yersinia.with.IBS), nrow(cyclospora.with.IBS), 
+                             nrow(crypto.with.IBS), nrow(giardia.with.IBS), nrow(listeria.with.IBS), 
+                             nrow(vibrio.with.IBS))
+
+
+IBS.and.FBI.studyid <- unique(c((campy.with.IBS$studyid),(salmonella.with.IBS$studyid), (paratyphi.with.IBS$studyid), 
+                                (typhi.with.IBS$studyid), (STEC.with.IBS$studyid), (shigella.with.IBS$studyid), 
+                                (hepA.with.IBS$studyid), (yersinia.with.IBS$studyid), (cyclospora.with.IBS$studyid), 
+                                (crypto.with.IBS$studyid), (giardia.with.IBS$studyid), (listeria.with.IBS$studyid), 
+                                (vibrio.with.IBS$studyid)))
+
+
+
+time.at.risk.with.FBI <- c(as.numeric(sum(campy.with.IBS$time_at_risk)) + sum(campy.without.IBS$total_days_reg),
+                           as.numeric(sum(salmonella.with.IBS$time_at_risk)) + sum(salmonella.without.IBS$total_days_reg),
+                           as.numeric(sum(paratyphi.with.IBS$time_at_risk)) + sum(paratyphi.without.IBS$total_days_reg),
+                           as.numeric(sum(typhi.with.IBS$time_at_risk)) + sum(typhi.without.IBS$total_days_reg),
+                           as.numeric(sum(STEC.with.IBS$time_at_risk)) + sum(STEC.without.IBS$total_days_reg),
+                           as.numeric(sum(shigella.with.IBS$time_at_risk)) + sum(shigella.without.IBS$total_days_reg),
+                           as.numeric(sum(hepA.with.IBS$time_at_risk)) + sum(hepA.without.IBS$total_days_reg),
+                           as.numeric(sum(yersinia.with.IBS$time_at_risk)) + sum(yersinia.without.IBS$total_days_reg),
+                           as.numeric(sum(cyclospora.with.IBS$time_at_risk)) + sum(cyclospora.without.IBS$total_days_reg),
+                           as.numeric(sum(crypto.with.IBS$time_at_risk)) + sum(crypto.without.IBS$total_days_reg),
+                           as.numeric(sum(giardia.with.IBS$time_at_risk)) + sum(giardia.without.IBS$total_days_reg),
+                           as.numeric(sum(listeria.with.IBS$time_at_risk)) + sum(listeria.without.IBS$total_days_reg),
+                           as.numeric(sum(vibrio.with.IBS$time_at_risk)) + sum(vibrio.without.IBS$total_days_reg))
+
+IR1 <- number.with.IBS.and.FBI/time.at.risk.with.FBI 
+
+
+# get people who never had FBI
+panorama.with.reg <- panorama.with.reg[order(panorama.with.reg$studyid, panorama.with.reg$onset_data_estimate), ]
+panorama.with.reg.2 <- panorama.with.reg[-which(duplicated(panorama.with.reg$studyid)),]
+
+IBS.data.pano <- left_join(IBS.data, panorama.with.reg.2, by = "studyid")
+
+
+
+IBS.with.reg.and.FBI <- IBS.data.pano[which(!is.na(IBS.data.pano$SURV_CONDITION)), ]
+IBS.no.FBI.ever <- IBS.data.pano[-which(!is.na(IBS.data.pano$SURV_CONDITION)), ]
+
+
+no.IBS.no.FBI.ever <- reg.all[-which(reg.all$studyid %in% IBS.data$studyid | reg.all$studyid %in% panorama.no.botulism$studyid), ]
+
+### also, we want to remove those who had IBS before the study
+
+
+
+IBS.exclude.studyid <- IBS.data.old$studyid[-which(IBS.data.old$studyid %in% IBS.data$studyid)]
+
+
+no.IBS.no.FBI.ever <- no.IBS.no.FBI.ever[-which(no.IBS.no.FBI.ever$studyid %in% IBS.exclude.studyid), ]
+
+# colnames(no.IBS.no.FBI.ever)
+
+# incidence rate for those with no FBI ever
+IR0 <- nrow(IBS.no.FBI.ever)/(as.numeric(sum(IBS.no.FBI.ever$time_at_risk)) + sum(no.IBS.no.FBI.ever$total_days_reg, na.rm = TRUE))
+
+
+IRR <- IR1/IR0
+
+# IR0
+# 
+# IRR
+
+ln.IRR.sd <- (1/number.with.IBS.and.FBI + 1/nrow(IBS.no.FBI.ever))^(1/2)
+
+
+
+IRR.lower.CI <- exp(log(IRR) - qnorm(0.975)*ln.IRR.sd)
+
+
+
+IRR.upper.CI <- exp(log(IRR) + qnorm(0.975)*ln.IRR.sd)
+
+FBIs <- c("Campylobacter", "Salmonella", "S Paratyphi", "S Typhi", "STEC", "Shigella", "Hepatitis A", "Yersinia", 
+          "Cyclospora", "Cryptosporidium", "Giardia", "Listeria", "Vibrio")
+
+# FBIs[which(number.with.IBS.and.FBI < 6)]
+
+IBS.IRR <- data.frame(FBIs, round(IRR, 2), round(IRR.lower.CI, 2), round(IRR.upper.CI, 2))
+colnames(IBS.IRR) <- c("Pathogen", "Incidence Rate Ratio", "Lower CI", "Upper CI")
+
+#IBS.IRR[which(number.with.IBS.and.FBI < 6), ]
+
+
+IBS.IRR.2 <- IBS.IRR[-which(number.with.IBS.and.FBI < 6), ]
+
+
+knitr::kable(IBS.IRR.2, caption = "Incidence rate ratios for infections where at least 6 individuals have IBS, and the infection ever.")
+
+# #write.csv(IBS.IRR.2, "IBS_Incidence_Rate_Ratios_Masked.csv")
+# 
+# 
+# number.with.IBS.and.FBI
+# 
+# number.with.IBS.and.FBI[which(FBIs == "STEC")]
+# 
+# 
+# 
+# IBS.IRR.3 <- IBS.IRR[which(FBIs %in% c("Campylobacter", "Salmonella", "Giardia", "Yersinia")), ]
+# 
+# IBS.IRR.3
+# 
+# 
+# write.csv(IBS.IRR.3, "IBS_Incidence_Rate_Ratios_Top4.csv")
+
+
+
+
+```
+
+<br>
+
+
+### IBS Age and Sex 
+
+```{r}
+### Age distributions:
+all.IBS.age <- data.frame(table(IBS.data$IBS_age_group_new))
+causal.IBS.age <- data.frame(table(IBS.pano.causal.timeline$IBS_age_group))
+
+#not.causal.IBS.age <- data.frame(table(IBS.pano.no.causal.timeline$IBS_age_group))
+
+causal.IBS.age <- rbind(data.frame(Var1 = all.IBS.age[1, 1], Freq = 0), causal.IBS.age)
+
+# print(all.IBS.age)
+# print(causal.IBS.age)
+# print(not.causal.IBS.age)
+
+### registry - number of people in age category on 
+
+birth.date <- readr::read_csv("R:/working/zchen-15-180/DATA/reg.csv")
+birth.date$birth_date <- as.Date(birth.date$birth_date, tryFormats =  "%m/%d/%Y") 
+birth.date <- birth.date %>% select(studyid, sex, birth_date)
+
+#colnames(IBS.data)
+
+#nrow(panorama.with.reg.2)
+
+reg.all <- left_join(reg.all, birth.date, by = "studyid")
+### starting January 1st, 2008, to Dec 31st, 2014, midpoint of study is July 1st, 2011
+### age on July 1st, 2011
+reg.all <- reg.all %>% mutate(Age_July1_2011 = (as.Date("2011-07-01") - as.Date(birth_date))/365)
+
+reg.all <- reg.all %>% mutate(IBS_age_group_new = ifelse(Age_July1_2011 < 2, " < 2", 
+                                     ifelse(Age_July1_2011 >= 2 & Age_July1_2011 < 20, "2-19",
+                                            ifelse(Age_July1_2011 >= 20 & Age_July1_2011 < 30, "20-29", 
+                                                   ifelse(Age_July1_2011 >= 30 & Age_July1_2011 < 40, "30-39", 
+                                                          ifelse(Age_July1_2011 >= 40 & Age_July1_2011 < 50, "40-49", 
+                                                                 ifelse(Age_July1_2011 >= 50 & Age_July1_2011 < 60, "50-59",
+                                                                        ifelse(Age_July1_2011 >= 60 & Age_July1_2011 < 70, "60-69",
+                                                                               ifelse(Age_July1_2011 >= 70 & Age_July1_2011 < 80,
+                                                                                      "70-79", ifelse(Age_July1_2011 >= 80, "80+",
+                                                                                                      NA))))))))))
+
+
+
+reg.all <- reg.all %>% filter(!(studyid %in% IBS.exclude.studyid))
+
+reg.all.age <- data.frame(table(reg.all$IBS_age_group_new))
+
+
+panorama.age <- left_join(panorama.no.botulism, birth.date, by = "studyid") %>% select (studyid, birth_date= birth_date.y) %>% distinct()
+
+panorama.age <- panorama.age %>% mutate(Age_July1_2011 = (as.Date("2011-07-01") - as.Date(birth_date))/365)
+panorama.age <- panorama.age %>% mutate(IBS_age_group_new = ifelse(Age_July1_2011 < 2, " < 2", 
+                                     ifelse(Age_July1_2011 >= 2 & Age_July1_2011 < 20, "2-19",
+                                            ifelse(Age_July1_2011 >= 20 & Age_July1_2011 < 30, "20-29", 
+                                                   ifelse(Age_July1_2011 >= 30 & Age_July1_2011 < 40, "30-39", 
+                                                          ifelse(Age_July1_2011 >= 40 & Age_July1_2011 < 50, "40-49", 
+                                                                 ifelse(Age_July1_2011 >= 50 & Age_July1_2011 < 60, "50-59",
+                                                                        ifelse(Age_July1_2011 >= 60 & Age_July1_2011 < 70, "60-69",
+                                                                               ifelse(Age_July1_2011 >= 70 & Age_July1_2011 < 80,
+                                                                                      "70-79", ifelse(Age_July1_2011 >= 80, "80+",
+                                                                                                      NA))))))))))
+
+
+panorama.age <- data.frame(table(panorama.age$IBS_age_group_new))
+IBS.age.dist <- cbind(all.IBS.age, causal.IBS.age[ , 2], all.IBS.age$Freq - causal.IBS.age$Freq, reg.all.age[ , 2], panorama.age[ ,2])
+colnames(IBS.age.dist) <- c("Age Group", "All IBS", "IBS with FBI >= 6 months prior", "IBS without FBI >= 6 months prior", "All Reg", "All Panorama")
+totals <- data.frame(Var1 = "Total", t(apply(IBS.age.dist[ ,2:6], 2, sum)))
+colnames(totals) <- colnames(IBS.age.dist)
+IBS.age.dist <- rbind(IBS.age.dist, totals)
+
+
+knitr::kable(IBS.age.dist)
+
+num.female <- length(which(IBS.data$sex == "F"))
+prop.female <- round(length(which(IBS.data$sex == "F"))/nrow(IBS.data) * 100, 2)
+
+
+
+```
+
+- Number (%) female: `r num.female` (`r prop.female`%)
+
+<br>
+
+### Incidence by Sex and Exposure Status
+
+```{r}
+### get number of days reg by year
+reg3 <- readr::read_csv("R:/bcrandles-15-180/Revised-CKD-Analysis/Data/reg3.csv")
+reg1 <- readr::read_csv("R:/bcrandles-15-180/Revised-CKD-Analysis/Data/reg1.csv")
+### number of person-years = 43993114 in study
+
+
+reg3 <- reg3[-which(reg3$studyid %in% IBS.exclude.studyid), ]
+reg1 <- reg1[which(reg1$studyid %in% panorama.with.reg.IBS.exclude$studyid),]
+
+birth.date <- birth.date %>% select(-sex)
+
+reg1 <- left_join(reg1, birth.date, by = "studyid")
+reg3 <- left_join(reg3, birth.date, by = "studyid")
+
+reg3 <- reg3 %>% select(studyid, sex, birth_date, starts_with("daysreg")) 
+reg1 <- reg1 %>% select(studyid, sex, birth_date, starts_with("daysreg")) 
+
+
+
+reg3 <- reg3 %>% mutate(age_2005 =(as.Date("2005-06-30") - as.Date(birth_date))/365,
+                        age_2006 = (as.Date("2006-06-30") - as.Date(birth_date))/365,
+                        age_2007 = (as.Date("2007-06-30") - as.Date(birth_date))/365,
+                        age_2008 = (as.Date("2008-06-30") - as.Date(birth_date))/365,
+                        age_2009 = (as.Date("2009-06-30") - as.Date(birth_date))/365,
+                        age_2010 = (as.Date("2010-06-30") - as.Date(birth_date))/365,
+                        age_2011 = (as.Date("2011-06-30") - as.Date(birth_date))/365,
+                        age_2012 = (as.Date("2012-06-30") - as.Date(birth_date))/365,
+                        age_2013 = (as.Date("2013-06-30") - as.Date(birth_date))/365,
+                        age_2014 = (as.Date("2014-06-30") - as.Date(birth_date))/365)
+
+                        
+reg1 <- reg1 %>% mutate(age_2005 =(as.Date("2005-06-30") - as.Date(birth_date))/365,
+                        age_2006 = (as.Date("2006-06-30") - as.Date(birth_date))/365,
+                        age_2007 = (as.Date("2007-06-30") - as.Date(birth_date))/365,
+                        age_2008 = (as.Date("2008-06-30") - as.Date(birth_date))/365,
+                        age_2009 = (as.Date("2009-06-30") - as.Date(birth_date))/365,
+                        age_2010 = (as.Date("2010-06-30") - as.Date(birth_date))/365,
+                        age_2011 = (as.Date("2011-06-30") - as.Date(birth_date))/365,
+                        age_2012 = (as.Date("2012-06-30") - as.Date(birth_date))/365,
+                        age_2013 = (as.Date("2013-06-30") - as.Date(birth_date))/365,
+                        age_2014 = (as.Date("2014-06-30") - as.Date(birth_date))/365)
+
+
+
+reg3 <- reg3 %>% mutate(IBS_age_group_2005 = ifelse(age_2005 >= 80, "80+",
+                                                    ifelse(age_2005 >= 70 & age_2005 < 80, "70-79",
+                                                           ifelse(age_2005 >= 60 & age_2005 < 70, "60-69",
+                                                                  ifelse(age_2005 >= 50 & age_2005 < 60, "50-59", 
+                                                                         ifelse(age_2005 >= 40 & age_2005 < 50, "40-49",
+                                                                         ifelse(age_2005 >= 30 & age_2005 < 40, "30-39",
+                                                                                ifelse(age_2005 >= 20 & age_2005 < 30, "20-29",
+                                                                                       ifelse(age_2005 >= 2 & age_2005 < 20, "2-19", ifelse(age_2005 < 2, "< 2", NA)))))))))) 
+                                                     
+
+
+reg1 <- reg1 %>% mutate(IBS_age_group_2005 = ifelse(age_2005 >= 80, "80+",
+                                                    ifelse(age_2005 >= 70 & age_2005 < 80, "70-79",
+                                                           ifelse(age_2005 >= 60 & age_2005 < 70, "60-69",
+                                                                  ifelse(age_2005 >= 50 & age_2005 < 60, "50-59", 
+                                                                         ifelse(age_2005 >= 40 & age_2005 < 50, "40-49",
+                                                                         ifelse(age_2005 >= 30 & age_2005 < 40, "30-39",
+                                                                                ifelse(age_2005 >= 20 & age_2005 < 30, "20-29",
+                                                                                       ifelse(age_2005 >= 2 & age_2005 < 20, "2-19", ifelse(age_2005 < 2, "< 2", NA)))))))))) 
+                   
+
+
+reg3 <- reg3 %>% mutate(IBS_age_group_2006= ifelse(age_2006 >= 80, "80+",
+                                                    ifelse(age_2006 >= 70 & age_2005 < 80, "70-79",
+                                                           ifelse(age_2006 >= 60 & age_2006 < 70, "60-69",
+                                                                  ifelse(age_2006 >= 50 & age_2006 < 60, "50-59", 
+                                                                         ifelse(age_2006 >= 40 & age_2006 < 50, "40-49",
+                                                                         ifelse(age_2006 >= 30 & age_2006 < 40, "30-39",
+                                                                                ifelse(age_2006 >= 20 & age_2006 < 30, "20-29",
+                                                                                       ifelse(age_2006 >= 2 & age_2006 < 20, "2-19", ifelse(age_2006 < 2, "< 2", NA)))))))))) 
+                   
+
+reg1 <- reg1 %>% mutate(IBS_age_group_2006= ifelse(age_2006 >= 80, "80+",
+                                                    ifelse(age_2006 >= 70 & age_2005 < 80, "70-79",
+                                                           ifelse(age_2006 >= 60 & age_2006 < 70, "60-69",
+                                                                  ifelse(age_2006 >= 50 & age_2006 < 60, "50-59", 
+                                                                         ifelse(age_2006 >= 40 & age_2006 < 50, "40-49",
+                                                                         ifelse(age_2006 >= 30 & age_2006 < 40, "30-39",
+                                                                                ifelse(age_2006 >= 20 & age_2006 < 30, "20-29",
+                                                                                       ifelse(age_2006 >= 2 & age_2006 < 20, "2-19", ifelse(age_2006 < 2, "< 2", NA)))))))))) 
+
+
+
+reg3 <- reg3 %>% mutate(IBS_age_group_2007 = ifelse(age_2007>= 80, "80+",
+                                                    ifelse(age_2007>= 70 & age_2007 < 80, "70-79",
+                                                           ifelse(age_2007 >= 60 & age_2007 < 70, "60-69",
+                                                                  ifelse(age_2007 >= 50 & age_2007 < 60, "50-59", 
+                                                                         ifelse(age_2007 >= 40 & age_2007 < 50, "40-49",
+                                                                         ifelse(age_2007 >= 30 & age_2007 < 40, "30-39",
+                                                                                ifelse(age_2007 >= 20 & age_2007 < 30, "20-29",
+                                                                                       ifelse(age_2007 >= 2 & age_2007 < 20, "2-19", ifelse(age_2007 < 2, "< 2", NA)))))))))) 
+                        
+
+reg1 <- reg1 %>% mutate(IBS_age_group_2007 = ifelse(age_2007>= 80, "80+",
+                                                    ifelse(age_2007>= 70 & age_2007 < 80, "70-79",
+                                                           ifelse(age_2007 >= 60 & age_2007 < 70, "60-69",
+                                                                  ifelse(age_2007 >= 50 & age_2007 < 60, "50-59", 
+                                                                         ifelse(age_2007 >= 40 & age_2007 < 50, "40-49",
+                                                                         ifelse(age_2007 >= 30 & age_2007 < 40, "30-39",
+                                                                                ifelse(age_2007 >= 20 & age_2007 < 30, "20-29",
+                                                                                       ifelse(age_2007 >= 2 & age_2007 < 20, "2-19", ifelse(age_2007 < 2, "< 2", NA)))))))))) 
+                  
+
+
+
+reg3 <- reg3 %>% mutate(IBS_age_group_2008 = ifelse(age_2008 >= 80, "80+",
+                                                    ifelse(age_2008 >= 70 & age_2008 < 80, "70-79",
+                                                           ifelse(age_2008 >= 60 & age_2008 < 70, "60-69",
+                                                                  ifelse(age_2008 >= 50 & age_2008 < 60, "50-59", 
+                                                                         ifelse(age_2008 >= 40 & age_2008 < 50, "40-49",
+                                                                         ifelse(age_2008 >= 30 & age_2008 < 40, "30-39",
+                                                                                ifelse(age_2008 >= 20 & age_2008 < 30, "20-29",
+                                                                                       ifelse(age_2008 >= 2 & age_2008 < 20, "2-19", ifelse(age_2008 < 2, "< 2", NA)))))))))) 
+
+
+reg1 <- reg1 %>% mutate(IBS_age_group_2008 = ifelse(age_2008 >= 80, "80+",
+                                                    ifelse(age_2008 >= 70 & age_2008 < 80, "70-79",
+                                                           ifelse(age_2008 >= 60 & age_2008 < 70, "60-69",
+                                                                  ifelse(age_2008 >= 50 & age_2008 < 60, "50-59", 
+                                                                         ifelse(age_2008 >= 40 & age_2008 < 50, "40-49",
+                                                                         ifelse(age_2008 >= 30 & age_2008 < 40, "30-39",
+                                                                                ifelse(age_2008 >= 20 & age_2008 < 30, "20-29",
+                                                                                       ifelse(age_2008 >= 2 & age_2008 < 20, "2-19", ifelse(age_2008 < 2, "< 2", NA)))))))))) 
+
+
+reg3 <- reg3 %>% mutate(IBS_age_group_2009 = ifelse(age_2009 >= 80, "80+",
+                                                    ifelse(age_2009 >= 70 & age_2009 < 80, "70-79",
+                                                           ifelse(age_2009 >= 60 & age_2009 < 70, "60-69",
+                                                                  ifelse(age_2009 >= 50 & age_2009 < 60, "50-59", 
+                                                                         ifelse(age_2009 >= 40 & age_2009 < 50, "40-49",
+                                                                         ifelse(age_2009 >= 30 & age_2009 < 40, "30-39",
+                                                                                ifelse(age_2009 >= 20 & age_2009 < 30, "20-29",
+                                                                                       ifelse(age_2009 >= 2 & age_2009 < 20, "2-19", ifelse(age_2009 < 2, "< 2", NA)))))))))) 
+
+
+
+
+reg1 <-  reg1 %>% mutate(IBS_age_group_2009 = ifelse(age_2009 >= 80, "80+",
+                                                    ifelse(age_2009 >= 70 & age_2009 < 80, "70-79",
+                                                           ifelse(age_2009 >= 60 & age_2009 < 70, "60-69",
+                                                                  ifelse(age_2009 >= 50 & age_2009 < 60, "50-59", 
+                                                                         ifelse(age_2009 >= 40 & age_2009 < 50, "40-49",
+                                                                         ifelse(age_2009 >= 30 & age_2009 < 40, "30-39",
+                                                                                ifelse(age_2009 >= 20 & age_2009 < 30, "20-29",
+                                                                                       ifelse(age_2009 >= 2 & age_2009 < 20, "2-19", ifelse(age_2009 < 2, "< 2", NA))))))))))                 
+
+
+
+reg3 <- reg3 %>% mutate(IBS_age_group_2010 = ifelse(age_2010 >= 80, "80+",
+                                                    ifelse(age_2010 >= 70 & age_2010 < 80, "70-79",
+                                                           ifelse(age_2010 >= 60 & age_2010 < 70, "60-69",
+                                                                  ifelse(age_2010 >= 50 & age_2010 < 60, "50-59", 
+                                                                         ifelse(age_2010 >= 40 & age_2010 < 50, "40-49",
+                                                                         ifelse(age_2010 >= 30 & age_2010 < 40, "30-39",
+                                                                                ifelse(age_2010 >= 20 & age_2010 < 30, "20-29",
+                                                                                       ifelse(age_2010 >= 2 & age_2010 < 20, "2-19", ifelse(age_2010 < 2, "< 2", NA)))))))))) 
+
+
+reg1 <- reg1 %>% mutate(IBS_age_group_2010 = ifelse(age_2010 >= 80, "80+",
+                                                    ifelse(age_2010 >= 70 & age_2010 < 80, "70-79",
+                                                           ifelse(age_2010 >= 60 & age_2010 < 70, "60-69",
+                                                                  ifelse(age_2010 >= 50 & age_2010 < 60, "50-59", 
+                                                                         ifelse(age_2010 >= 40 & age_2010 < 50, "40-49",
+                                                                         ifelse(age_2010 >= 30 & age_2010 < 40, "30-39",
+                                                                                ifelse(age_2010 >= 20 & age_2010 < 30, "20-29",
+                                                                                       ifelse(age_2010 >= 2 & age_2010 < 20, "2-19", ifelse(age_2010 < 2, "< 2", NA)))))))))) 
+
+
+reg3 <- reg3 %>% mutate(IBS_age_group_2011 = ifelse(age_2011 >= 80, "80+",
+                                                    ifelse(age_2011 >= 70 & age_2011 < 80, "70-79",
+                                                           ifelse(age_2011 >= 60 & age_2011 < 70, "60-69",
+                                                                  ifelse(age_2011 >= 50 & age_2011 < 60, "50-59", 
+                                                                         ifelse(age_2011 >= 40 & age_2011 < 50, "40-49",
+                                                                         ifelse(age_2011 >= 30 & age_2011 < 40, "30-39",
+                                                                                ifelse(age_2011 >= 20 & age_2011 < 30, "20-29",
+                                                                                       ifelse(age_2011 >= 2 & age_2011 < 20, "2-19", ifelse(age_2011 < 2, "< 2", NA)))))))))) 
+
+reg1 <- reg1 %>% mutate(IBS_age_group_2011 = ifelse(age_2011 >= 80, "80+",
+                                                    ifelse(age_2011 >= 70 & age_2011 < 80, "70-79",
+                                                           ifelse(age_2011 >= 60 & age_2011 < 70, "60-69",
+                                                                  ifelse(age_2011 >= 50 & age_2011 < 60, "50-59", 
+                                                                         ifelse(age_2011 >= 40 & age_2011 < 50, "40-49",
+                                                                         ifelse(age_2011 >= 30 & age_2011 < 40, "30-39",
+                                                                                ifelse(age_2011 >= 20 & age_2011 < 30, "20-29",
+                                                                                       ifelse(age_2011 >= 2 & age_2011 < 20, "2-19", ifelse(age_2011 < 2, "< 2", NA)))))))))) 
+
+
+
+reg3 <- reg3 %>% mutate(IBS_age_group_2012 = ifelse(age_2012 >= 80, "80+",
+                                                    ifelse(age_2012 >= 70 & age_2012 < 80, "70-79",
+                                                           ifelse(age_2012 >= 60 & age_2012 < 70, "60-69",
+                                                                  ifelse(age_2012>= 50 & age_2012 < 60, "50-59", 
+                                                                         ifelse(age_2012 >= 40 & age_2012 < 50, "40-49",
+                                                                         ifelse(age_2012 >= 30 & age_2012 < 40, "30-39",
+                                                                                ifelse(age_2012 >= 20 & age_2012 < 30, "20-29",
+                                                                                       ifelse(age_2012 >= 2 & age_2012 < 20, "2-19", ifelse(age_2012 < 2, "< 2", NA)))))))))) 
+
+reg1 <- reg1 %>% mutate(IBS_age_group_2012 = ifelse(age_2012 >= 80, "80+",
+                                                    ifelse(age_2012 >= 70 & age_2012 < 80, "70-79",
+                                                           ifelse(age_2012 >= 60 & age_2012 < 70, "60-69",
+                                                                  ifelse(age_2012>= 50 & age_2012 < 60, "50-59", 
+                                                                         ifelse(age_2012 >= 40 & age_2012 < 50, "40-49",
+                                                                         ifelse(age_2012 >= 30 & age_2012 < 40, "30-39",
+                                                                                ifelse(age_2012 >= 20 & age_2012 < 30, "20-29",
+                                                                                       ifelse(age_2012 >= 2 & age_2012 < 20, "2-19", ifelse(age_2012 < 2, "< 2", NA)))))))))) 
+
+
+reg3 <- reg3 %>% mutate(IBS_age_group_2013 = ifelse(age_2013 >= 80, "80+",
+                                                    ifelse(age_2013 >= 70 & age_2013 < 80, "70-79",
+                                                           ifelse(age_2013 >= 60 & age_2013 < 70, "60-69",
+                                                                  ifelse(age_2013>= 50 & age_2013 < 60, "50-59", 
+                                                                         ifelse(age_2013 >= 40 & age_2013 < 50, "40-49",
+                                                                         ifelse(age_2013 >= 30 & age_2013 < 40, "30-39",
+                                                                                ifelse(age_2013 >= 20 & age_2013 < 30, "20-29",
+                                                                                       ifelse(age_2013 >= 2 & age_2013 < 20, "2-19", ifelse(age_2013 < 2, "< 2", NA)))))))))) 
+
+
+
+reg1 <- reg1 %>% mutate(IBS_age_group_2013 = ifelse(age_2013 >= 80, "80+",
+                                                    ifelse(age_2013 >= 70 & age_2013 < 80, "70-79",
+                                                           ifelse(age_2013 >= 60 & age_2013 < 70, "60-69",
+                                                                  ifelse(age_2013>= 50 & age_2013 < 60, "50-59", 
+                                                                         ifelse(age_2013 >= 40 & age_2013 < 50, "40-49",
+                                                                         ifelse(age_2013 >= 30 & age_2013 < 40, "30-39",
+                                                                                ifelse(age_2013 >= 20 & age_2013 < 30, "20-29",
+                                                                                       ifelse(age_2013 >= 2 & age_2013 < 20, "2-19", ifelse(age_2013 < 2, "< 2", NA)))))))))) 
+
+
+
+reg3 <- reg3 %>% mutate(IBS_age_group_2014 = ifelse(age_2014 >= 80, "80+",
+                                                    ifelse(age_2014 >= 70 & age_2014 < 80, "70-79",
+                                                           ifelse(age_2014 >= 60 & age_2014 < 70, "60-69",
+                                                                  ifelse(age_2014>= 50 & age_2014 < 60, "50-59", 
+                                                                         ifelse(age_2014 >= 40 & age_2014 < 50, "40-49",
+                                                                         ifelse(age_2014 >= 30 & age_2014 < 40, "30-39",
+                                                                                ifelse(age_2014 >= 20 & age_2014 < 30, "20-29",
+                                                                                       ifelse(age_2014 >= 2 & age_2014 < 20, "2-19", ifelse(age_2014 < 2, "< 2", NA)))))))))) 
+
+
+
+reg1 <- reg1 %>% mutate(IBS_age_group_2014 = ifelse(age_2014 >= 80, "80+",
+                                                    ifelse(age_2014 >= 70 & age_2014 < 80, "70-79",
+                                                           ifelse(age_2014 >= 60 & age_2014 < 70, "60-69",
+                                                                  ifelse(age_2014>= 50 & age_2014 < 60, "50-59", 
+                                                                         ifelse(age_2014 >= 40 & age_2014 < 50, "40-49",
+                                                                         ifelse(age_2014 >= 30 & age_2014 < 40, "30-39",
+                                                                                ifelse(age_2014 >= 20 & age_2014 < 30, "20-29",
+                                                                                       ifelse(age_2014 >= 2 & age_2014 < 20, "2-19", ifelse(age_2014 < 2, "< 2", NA)))))))))) 
+
+
+
+
+IBS.data.2003.to.2007 <- IBS.data %>% filter(IBS_year <= 2007)
+#range(IBS.data.2003.to.2007$IBS_age)
+
+IBS.data.2008 <- IBS.data %>% filter(IBS_year == 2008) %>% mutate(time_at_risk_2008 = as.Date(IBS_date) - as.Date("2008-01-01"), 
+                                                                  time_at_risk_2009 = 0, 
+                                                                  time_at_risk_2010 = 0, 
+                                                                  time_at_risk_2011 = 0,
+                                                                  time_at_risk_2012 = 0, 
+                                                                  time_at_risk_2013 = 0, 
+                                                                  time_at_risk_2014 = 0)
+
+
+IBS.data.2009 <- IBS.data %>% filter(IBS_year == 2009) %>% mutate(time_at_risk_2008 = daysreg_08, 
+                                                                  time_at_risk_2009 = as.Date(IBS_date) - as.Date("2009-01-01"),
+                                                                  time_at_risk_2010 = 0, 
+                                                                  time_at_risk_2011 = 0,
+                                                                  time_at_risk_2012 = 0, 
+                                                                  time_at_risk_2013 = 0, 
+                                                                  time_at_risk_2014 = 0)
+
+IBS.data.2010 <- IBS.data %>% filter(IBS_year == 2010) %>% mutate(time_at_risk_2008 = daysreg_08,
+                                                                  time_at_risk_2009 = daysreg_09,
+                                                                  time_at_risk_2010 = as.Date(IBS_date)- as.Date("2010-01-01"),
+                                                                  time_at_risk_2011 = 0,
+                                                                  time_at_risk_2012 = 0, 
+                                                                  time_at_risk_2013 = 0, 
+                                                                  time_at_risk_2014 = 0)
+
+IBS.data.2011 <- IBS.data %>% filter(IBS_year == 2011) %>% mutate(time_at_risk_2008 = daysreg_08, 
+                                                                  time_at_risk_2009 = daysreg_09,
+                                                                  time_at_risk_2010 = daysreg_10,
+                                                                  time_at_risk_2011 = as.Date(IBS_date) - as.Date("2011-01-01"),
+                                                                  time_at_risk_2012 = 0, 
+                                                                  time_at_risk_2013 = 0, 
+                                                                  time_at_risk_2014 = 0)
+IBS.data.2012 <- IBS.data %>% filter(IBS_year == 2012) %>% mutate(time_at_risk_2008 = daysreg_08,
+                                                                  time_at_risk_2009 = daysreg_09,
+                                                                  time_at_risk_2010 = daysreg_10,
+                                                                  time_at_risk_2011 = daysreg_11, 
+                                                                  time_at_risk_2012 = as.Date(IBS_date) - as.Date("2012-01-01"), 
+                                                                  time_at_risk_2013 = 0, 
+                                                                  time_at_risk_2014 = 0)
+IBS.data.2013 <- IBS.data %>% filter(IBS_year == 2013) %>% mutate(time_at_risk_2008 = daysreg_08,
+                                                                  time_at_risk_2009 = daysreg_09,
+                                                                  time_at_risk_2010 = daysreg_10,
+                                                                  time_at_risk_2011 = daysreg_11,
+                                                                  time_at_risk_2012 = daysreg_12,
+                                                                  time_at_risk_2013 = as.Date(IBS_date) - as.Date("2013-01-01"),
+                                                                  time_at_risk_2014 = 0)
+IBS.data.2014 <- IBS.data %>% filter(IBS_year == 2014) %>% mutate(time_at_risk_2008 = daysreg_08,
+                                                                  time_at_risk_2009 = daysreg_09,
+                                                                  time_at_risk_2010 = daysreg_10,
+                                                                  time_at_risk_2011 = daysreg_11,
+                                                                  time_at_risk_2012 = daysreg_12,
+                                                                  time_at_risk_2013 = daysreg_13,
+                                                                  time_at_risk_2014 = as.Date(IBS_date) - as.Date("2014-01-01"))
+
+
+
+IBS.data.2 <- rbind(IBS.data.2008, IBS.data.2009, IBS.data.2010, IBS.data.2011, 
+                    IBS.data.2012, IBS.data.2013, IBS.data.2014)
+
+reg.all.no.IBS <- reg.all %>% filter(!(studyid %in% IBS.data.old$studyid)) 
+
+
+
+person.years.2008 <- (sum(IBS.data.2$time_at_risk_2008) + sum(reg.all.no.IBS$daysreg_08))/365
+  
+person.years.2008.1 <- (sum(reg1$daysreg_08, na.rm = TRUE) +
+                          sum(reg3$daysreg_08, na.rm = TRUE))/365
+
+
+person.years.2009 <- (sum(IBS.data.2$time_at_risk_2009) + sum(reg.all.no.IBS$daysreg_09))/365
+person.years.2009.1 <- (sum(reg1$daysreg_09, na.rm = TRUE) +
+                          sum(reg3$daysreg_09, na.rm = TRUE))/365
+
+person.years.2010 <- (sum(IBS.data.2$time_at_risk_2010) + sum(reg.all.no.IBS$daysreg_10))/365
+person.years.2010.1 <- (sum(reg1$daysreg_10, na.rm = TRUE) +
+                          sum(reg3$daysreg_10, na.rm = TRUE))/365
+
+person.years.2011 <-  (sum(IBS.data.2$time_at_risk_2011) + sum(reg.all.no.IBS$daysreg_11))/365
+person.years.2011.1 <- (sum(reg1$daysreg_11, na.rm = TRUE) +
+                          sum(reg3$daysreg_11, na.rm = TRUE))/365
+
+person.years.2012 <- (sum(IBS.data.2$time_at_risk_2012) + sum(reg.all.no.IBS$daysreg_12))/365
+person.years.2012.1 <- (sum(reg1$daysreg_12, na.rm = TRUE) +
+                          sum(reg3$daysreg_12, na.rm = TRUE))/365
+
+person.years.2013 <- (sum(IBS.data.2$time_at_risk_2013) + sum(reg.all.no.IBS$daysreg_13))/365
+person.years.2013.1 <- (sum(reg1$daysreg_13, na.rm = TRUE) +
+                          sum(reg3$daysreg_13, na.rm = TRUE))/365
+
+person.years.2014 <- (sum(IBS.data.2$time_at_risk_2014) + sum(reg.all.no.IBS$daysreg_14))/365
+person.years.2014.1 <- (sum(reg1$daysreg_14, na.rm = TRUE) +
+                          sum(reg3$daysreg_14, na.rm = TRUE))/365
+
+total.person.years <- c(person.years.2008, person.years.2009, person.years.2010, person.years.2011, person.years.2012, person.years.2013, person.years.2014)
+total.person.years <- as.numeric(total.person.years)
+
+IBS.data.2.male <- IBS.data.2 %>% filter(sex== "M")
+IBS.data.2.female <- IBS.data.2 %>% filter(sex == "F")
+
+reg.all.no.IBS.male <- reg.all.no.IBS %>% filter(sex == "M")
+reg.all.no.IBS.female <- reg.all.no.IBS %>% filter(sex == "F")
+
+
+male.person.years.2008 <- (sum(IBS.data.2.male$time_at_risk_2008) + sum(reg.all.no.IBS.male$daysreg_08))/365
+male.person.years.2008.1 <- (sum(reg1$daysreg_08[which(reg1$sex == "M")], na.rm = TRUE) + sum(reg3$daysreg_08[which(reg3$sex == "M")], na.rm = TRUE))/365
+
+
+male.person.years.2009 <- (sum(IBS.data.2.male$time_at_risk_2009) + sum(reg.all.no.IBS.male$daysreg_09))/365
+male.person.years.2009.1 <- (sum(reg1$daysreg_09[which(reg1$sex == "M")], na.rm = TRUE) + sum(reg3$daysreg_09[which(reg3$sex == "M")], na.rm = TRUE))/365
+
+
+male.person.years.2010 <- (sum(IBS.data.2.male$time_at_risk_2010) + sum(reg.all.no.IBS.male$daysreg_10))/365
+male.person.years.2010.1 <- (sum(reg1$daysreg_10[which(reg1$sex == "M")], na.rm = TRUE) + sum(reg3$daysreg_10[which(reg3$sex == "M")], na.rm = TRUE))/365
+
+
+male.person.years.2011 <- (sum(IBS.data.2.male$time_at_risk_2011) + sum(reg.all.no.IBS.male$daysreg_11))/365
+male.person.years.2011.1 <- (sum(reg1$daysreg_11[which(reg1$sex == "M")], na.rm = TRUE) + sum(reg3$daysreg_11[which(reg3$sex == "M")], na.rm = TRUE))/365
+
+
+male.person.years.2012 <- (sum(IBS.data.2.male$time_at_risk_2012) + sum(reg.all.no.IBS.male$daysreg_12))/365
+male.person.years.2012.1 <- (sum(reg1$daysreg_12[which(reg1$sex == "M")], na.rm = TRUE) + sum(reg3$daysreg_12[which(reg3$sex == "M")], na.rm = TRUE))/365
+
+
+male.person.years.2013 <- (sum(IBS.data.2.male$time_at_risk_2013) + sum(reg.all.no.IBS.male$daysreg_13))/365
+male.person.years.2013.1 <- (sum(reg1$daysreg_13[which(reg1$sex == "M")], na.rm = TRUE) + sum(reg3$daysreg_13[which(reg3$sex == "M")], na.rm = TRUE))/365
+
+
+male.person.years.2014 <- (sum(IBS.data.2.male$time_at_risk_2014) + sum(reg.all.no.IBS.male$daysreg_14))/365
+male.person.years.2014 <- (sum(reg1$daysreg_14[which(reg1$sex == "M")], na.rm = TRUE) + sum(reg3$daysreg_14[which(reg3$sex == "M")], na.rm = TRUE))/365
+
+total.male.person.years <- c(male.person.years.2008, male.person.years.2009, male.person.years.2010, male.person.years.2011, male.person.years.2012, male.person.years.2013, male.person.years.2014)
+total.male.person.years <- as.numeric(total.male.person.years)
+
+female.person.years.2008 <- (sum(IBS.data.2.female$time_at_risk_2008) + sum(reg.all.no.IBS.female$daysreg_08))/365
+female.person.years.2008.1 <- (sum(reg1$daysreg_08[which(reg1$sex == "F")], na.rm = TRUE) + sum(reg3$daysreg_08[which(reg3$sex == "F")], na.rm = TRUE))/365
+
+
+female.person.years.2009 <- (sum(IBS.data.2.female$time_at_risk_2009) + sum(reg.all.no.IBS.female$daysreg_09))/365
+female.person.years.2009.1 <- (sum(reg1$daysreg_09[which(reg1$sex == "F")], na.rm = TRUE) + sum(reg3$daysreg_09[which(reg3$sex == "F")], na.rm = TRUE))/365
+
+female.person.years.2010 <- (sum(IBS.data.2.female$time_at_risk_2010) + sum(reg.all.no.IBS.female$daysreg_10))/365
+female.person.years.2010 <- (sum(reg1$daysreg_10[which(reg1$sex == "F")], na.rm = TRUE) + sum(reg3$daysreg_10[which(reg3$sex == "F")], na.rm = TRUE))/365
+
+female.person.years.2011 <- (sum(IBS.data.2.female$time_at_risk_2011) + sum(reg.all.no.IBS.female$daysreg_11))/365
+female.person.years.2011.1 <- (sum(reg1$daysreg_11[which(reg1$sex == "F")], na.rm = TRUE) + sum(reg3$daysreg_11[which(reg3$sex == "F")], na.rm = TRUE))/365
+
+female.person.years.2012 <- (sum(IBS.data.2.female$time_at_risk_2012) + sum(reg.all.no.IBS.female$daysreg_12))/365
+female.person.years.2012.1 <- (sum(reg1$daysreg_12[which(reg1$sex == "F")], na.rm = TRUE) + sum(reg3$daysreg_12[which(reg3$sex == "F")], na.rm = TRUE))/365
+
+female.person.years.2013 <- (sum(IBS.data.2.female$time_at_risk_2013) + sum(reg.all.no.IBS.female$daysreg_13))/365
+female.person.years.2013.1 <- (sum(reg1$daysreg_13[which(reg1$sex == "F")], na.rm = TRUE) + sum(reg3$daysreg_13[which(reg3$sex == "F")], na.rm = TRUE))/365
+
+female.person.years.2014 <- (sum(IBS.data.2.female$time_at_risk_2014) + sum(reg.all.no.IBS.female$daysreg_14))/365
+female.person.years.2014.1 <- (sum(reg1$daysreg_14[which(reg1$sex == "F")], na.rm = TRUE) + sum(reg3$daysreg_14[which(reg3$sex == "F")], na.rm = TRUE))/365
+
+total.female.person.years <- c(female.person.years.2008, female.person.years.2009, female.person.years.2010, female.person.years.2011, female.person.years.2012, female.person.years.2013, female.person.years.2014)
+total.female.person.years <- as.numeric(total.female.person.years)
+
+
+num.IBS <- c(length(which(IBS.data$IBS_year == "2008")), length(which(IBS.data$IBS_year == "2009")), length(which(IBS.data$IBS_year == "2010")), length(which(IBS.data$IBS_year == "2011")), length(which(IBS.data$IBS_year == "2012")), length(which(IBS.data$IBS_year == "2013")), length(which(IBS.data$IBS_year == "2014")))
+
+incidence <- num.IBS/total.person.years * 100000
+incidence.std.err <- sqrt(num.IBS)/total.person.years * 100000
+
+IBS.male <- IBS.data.2.male
+IBS.female <- IBS.data.2.female
+
+male.num.IBS <- c(length(which(IBS.male$IBS_year == "2008")), length(which(IBS.male$IBS_year == "2009")), length(which(IBS.male$IBS_year == "2010")), length(which(IBS.male$IBS_year == "2011")), length(which(IBS.male$IBS_year == "2012")), length(which(IBS.male$IBS_year == "2013")), length(which(IBS.male$IBS_year == "2014")))
+
+male.incidence <- male.num.IBS/total.male.person.years * 100000
+male.incidence.std.err <- sqrt(male.num.IBS)/total.male.person.years * 100000
+
+
+female.num.IBS <- c(length(which(IBS.female$IBS_year == "2008")), length(which(IBS.female$IBS_year == "2009")), length(which(IBS.female$IBS_year == "2010")), length(which(IBS.female$IBS_year == "2011")), length(which(IBS.female$IBS_year == "2012")), length(which(IBS.female$IBS_year == "2013")), length(which(IBS.female$IBS_year == "2014")))
+
+female.incidence <- female.num.IBS/total.female.person.years * 100000
+
+female.incidence.std.err <- sqrt(female.num.IBS)/total.female.person.years * 100000
+
+incidence.data <- data.frame(overall = incidence, overall_stderr = incidence.std.err, male = male.incidence, male_stderr = male.incidence.std.err, female = female.incidence, female_stderr = female.incidence.std.err)
+#rownames(incidence.data) <- c("2005", "2006", "2007", "2008", "2009", "2010", "2011", "2012", "2013", "2014")
+rownames(incidence.data) <- c("2008", "2009", "2010", "2011", "2012", "2013", "2014")
+
+
+
+### incidence by those who had one of 13 FBI vs those who didn't
+IBS.data <- IBS.data.2
+exposed.IBS <- IBS.data[which(IBS.data$studyid %in% panorama.with.reg.2$studyid), ]
+unexposed.IBS <- IBS.data[-which(IBS.data$studyid %in% panorama.with.reg.2$studyid), ]
+
+reg1.exposed <- reg1[which(reg1$studyid %in% panorama.with.reg.IBS.exclude$studyid), ]
+exposed.no.IBS <- reg.all.no.IBS %>% filter(studyid %in% panorama.with.reg.2$studyid)
+unexposed.no.IBS <- reg.all.no.IBS %>% filter(!(studyid %in% panorama.with.reg.2$studyid))
+
+exposed.person.years.2008 <- (sum(exposed.IBS$time_at_risk_2008) + sum(exposed.no.IBS$daysreg_08))/365
+exposed.person.years.2009 <- (sum(exposed.IBS$time_at_risk_2009) + sum(exposed.no.IBS$daysreg_09))/365
+exposed.person.years.2010 <- (sum(exposed.IBS$time_at_risk_2010) + sum(exposed.no.IBS$daysreg_10))/365
+exposed.person.years.2011 <- (sum(exposed.IBS$time_at_risk_2011) + sum(exposed.no.IBS$daysreg_11))/365
+exposed.person.years.2012 <- (sum(exposed.IBS$time_at_risk_2012) + sum(exposed.no.IBS$daysreg_12))/365
+exposed.person.years.2013 <- (sum(exposed.IBS$time_at_risk_2013) + sum(exposed.no.IBS$daysreg_13))/365
+exposed.person.years.2014 <- (sum(exposed.IBS$time_at_risk_2014) + sum(exposed.no.IBS$daysreg_14))/365
+
+
+# exposed.person.years.2005.1 <- sum(reg1.exposed$daysreg_05,na.rm = TRUE)/365
+# exposed.person.years.2006.1 <- sum(reg1.exposed$daysreg_06,na.rm = TRUE)/365
+# exposed.person.years.2007.1 <- sum(reg1.exposed$daysreg_07,na.rm = TRUE)/365
+exposed.person.years.2008.1 <- sum(reg1.exposed$daysreg_08,na.rm = TRUE)/365
+exposed.person.years.2009.1 <- sum(reg1.exposed$daysreg_09,na.rm = TRUE)/365
+exposed.person.years.2010.1 <- sum(reg1.exposed$daysreg_10,na.rm = TRUE)/365
+exposed.person.years.2011.1 <- sum(reg1.exposed$daysreg_11,na.rm = TRUE)/365
+exposed.person.years.2012.1 <- sum(reg1.exposed$daysreg_12,na.rm = TRUE)/365
+exposed.person.years.2013.1 <- sum(reg1.exposed$daysreg_13,na.rm = TRUE)/365
+exposed.person.years.2014.1 <- sum(reg1.exposed$daysreg_14,na.rm = TRUE)/365
+
+# total.person.years <- c(person.years.2005, person.years.2006, person.years.2007, person.years.2008, person.years.2009, person.years.2010, person.years.2011, person.years.2012, person.years.2013, person.years.2014)
+# exposed.person.years <- c(exposed.person.years.2005, exposed.person.years.2006, exposed.person.years.2007, exposed.person.years.2008, exposed.person.years.2009, exposed.person.years.2010, exposed.person.years.2011, exposed.person.years.2012, exposed.person.years.2013, exposed.person.years.2014)
+# unexposed.person.years <- total.person.years - exposed.person.years
+# year <- c("2005", "2006", "2007", "2008", "2009", "2010", "2011", "2012", "2013", "2014")
+# exposed.num.IBS <- numeric(10)
+# unexposed.num.IBS <- numeric(10)
+# for(i in 1:length(exposed.num.IBS)){
+#   exposed.num.IBS[i] <- sum(exposed.IBS$IBS_year == year[i])
+#   unexposed.num.IBS[i] <- sum(unexposed.IBS$IBS_year == year[i])
+# }
+
+total.person.years <- c(person.years.2008, person.years.2009, person.years.2010, person.years.2011, person.years.2012, person.years.2013, person.years.2014)
+exposed.person.years <- c(exposed.person.years.2008, exposed.person.years.2009, exposed.person.years.2010, exposed.person.years.2011, exposed.person.years.2012, exposed.person.years.2013, exposed.person.years.2014)
+exposed.person.years <- as.numeric(exposed.person.years)
+unexposed.person.years <- total.person.years - exposed.person.years
+unexposed.person.years <- as.numeric(unexposed.person.years)
+year <- c("2008", "2009", "2010", "2011", "2012", "2013", "2014")
+exposed.num.IBS <- numeric(7)
+unexposed.num.IBS <- numeric(7)
+for(i in 1:length(exposed.num.IBS)){
+  exposed.num.IBS[i] <- sum(exposed.IBS$IBS_year == year[i])
+  unexposed.num.IBS[i] <- sum(unexposed.IBS$IBS_year == year[i])
+}
+
+exposed.incidence <- exposed.num.IBS/exposed.person.years * 100000
+unexposed.incidence <- unexposed.num.IBS/unexposed.person.years * 100000
+
+
+exposed.incidence <- exposed.num.IBS/exposed.person.years * 100000
+unexposed.incidence <- unexposed.num.IBS/unexposed.person.years * 100000
+
+exposed.incidence.std.err <- sqrt(exposed.num.IBS)/exposed.person.years * 100000
+unexposed.incidence.std.err <- sqrt(unexposed.num.IBS)/unexposed.person.years * 100000
+incidence.data <- round(cbind(incidence.data, exposed.incidence, exposed.incidence.std.err, unexposed.incidence, unexposed.incidence.std.err), 2)
+colnames(incidence.data) <- c("Overall", "Overall Std Err", "Male", "Male Std Err", "Female", "Female Std Err", "Exposed", "Exposed Std Err", "Unexposed", "Unexposed Std Err")
+
+
+knitr::kable(incidence.data, caption = "Incidence per 100,000 person years")
+```
+
+
+### Incidence by Age
+
+
+```{r}
+
+
+
+unexposed.person.years.IBS.age.group.1 <- (sum(reg3 %>% filter(IBS_age_group_2005 == "< 2") %>% select(daysreg_05), na.rm = TRUE)+ sum(reg3 %>% filter(IBS_age_group_2006 == "< 2") %>% select(daysreg_06), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2007 == "< 2") %>% select(daysreg_07), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2008 == "< 2") %>% select(daysreg_08), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2009 == "< 2") %>% select(daysreg_09), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2010 == "< 2") %>% select(daysreg_10), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2011 == "< 2") %>% select(daysreg_11), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2012 == "< 2") %>% select(daysreg_12), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2013 == "< 2") %>% select(daysreg_13), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2014 == "< 2") %>% select(daysreg_14), na.rm = TRUE))/365 
+
+exposed.person.years.IBS.age.group.1 <- (sum(reg1 %>% filter(IBS_age_group_2005 == "< 2") %>% select(daysreg_05), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2006 == "< 2") %>% select(daysreg_06), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2007 == "< 2") %>% select(daysreg_07), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2008 == "< 2") %>% select(daysreg_08), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2009 == "< 2") %>% select(daysreg_09), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2010 == "< 2") %>% select(daysreg_10), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2011 == "< 2") %>% select(daysreg_11), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2012 == "< 2") %>% select(daysreg_12), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2013 == "< 2") %>% select(daysreg_13), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2014 == "< 2") %>% select(daysreg_14), na.rm = TRUE))/365 
+
+unexposed.person.years.IBS.age.group.2 <- (sum(reg3 %>% filter(IBS_age_group_2005 == "2-19") %>% select(daysreg_05), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2006 == "2-19") %>% select(daysreg_06), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2007 == "2-19") %>% select(daysreg_07), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2008 == "2-19") %>% select(daysreg_08), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2009 == "2-19") %>% select(daysreg_09), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2010 == "2-19") %>% select(daysreg_10), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2011 == "2-19") %>% select(daysreg_11), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2012 == "2-19") %>% select(daysreg_12), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2013 == "2-19") %>% select(daysreg_13), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2014 == "2-19") %>% select(daysreg_14), na.rm = TRUE))/365 
+
+exposed.person.years.IBS.age.group.2 <- (sum(reg1 %>% filter(IBS_age_group_2005 == "2-19") %>% select(daysreg_05), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2006 == "2-19") %>% select(daysreg_06), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2007 == "2-19") %>% select(daysreg_07), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2008 == "2-19") %>% select(daysreg_08), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2009 == "2-19") %>% select(daysreg_09), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2010 == "2-19") %>% select(daysreg_10), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2011 == "2-19") %>% select(daysreg_11), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2012 == "2-19") %>% select(daysreg_12), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2013 == "2-19") %>% select(daysreg_13), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2014 == "2-19") %>% select(daysreg_14), na.rm = TRUE))/365 
+
+unexposed.person.years.IBS.age.group.3 <- (sum(reg3 %>% filter(IBS_age_group_2005 == "20-29") %>% select(daysreg_05), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2006 == "20-29") %>% select(daysreg_06), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2007 == "20-29") %>% select(daysreg_07), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2008 == "20-29") %>% select(daysreg_08), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2009 == "20-29") %>% select(daysreg_09), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2010 == "20-29") %>% select(daysreg_10), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2011 == "20-29") %>% select(daysreg_11), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2012 == "20-29") %>% select(daysreg_12), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2013 == "20-29") %>% select(daysreg_13), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2014 == "20-29") %>% select(daysreg_14), na.rm = TRUE))/365 
+
+exposed.person.years.IBS.age.group.3 <- (sum(reg1 %>% filter(IBS_age_group_2005 == "20-29") %>% select(daysreg_05), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2006 == "20-29") %>% select(daysreg_06), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2007 == "20-29") %>% select(daysreg_07), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2008 == "20-29") %>% select(daysreg_08), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2009 == "20-29") %>% select(daysreg_09), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2010 == "20-29") %>% select(daysreg_10), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2011 == "20-29") %>% select(daysreg_11), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2012 == "20-29") %>% select(daysreg_12), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2013 == "20-29") %>% select(daysreg_13), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2014 == "20-29") %>% select(daysreg_14), na.rm = TRUE))/365 
+
+
+unexposed.person.years.IBS.age.group.4 <- (sum(reg3 %>% filter(IBS_age_group_2005 == "30-39") %>% select(daysreg_05), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2006 == "30-39") %>% select(daysreg_06), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2007 == "30-39") %>% select(daysreg_07), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2008 == "30-39") %>% select(daysreg_08), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2009 == "30-39") %>% select(daysreg_09), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2010 == "30-39") %>% select(daysreg_10), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2011 == "30-39") %>% select(daysreg_11), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2012 == "30-39") %>% select(daysreg_12), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2013 == "30-39") %>% select(daysreg_13), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2014 == "30-39") %>% select(daysreg_14), na.rm = TRUE))/365 
+
+exposed.person.years.IBS.age.group.4 <- (sum(reg1 %>% filter(IBS_age_group_2005 == "30-39") %>% select(daysreg_05), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2006 == "30-39") %>% select(daysreg_06), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2007 == "30-39") %>% select(daysreg_07), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2008 == "30-39") %>% select(daysreg_08), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2009 == "30-39") %>% select(daysreg_09), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2010 == "30-39") %>% select(daysreg_10), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2011 == "30-39") %>% select(daysreg_11), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2012 == "30-39") %>% select(daysreg_12), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2013 == "30-39") %>% select(daysreg_13), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2014 == "30-39") %>% select(daysreg_14), na.rm = TRUE))/365 
+
+
+unexposed.person.years.IBS.age.group.5 <- (sum(reg3 %>% filter(IBS_age_group_2005 == "40-49") %>% select(daysreg_05), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2006 == "40-49") %>% select(daysreg_06), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2007 == "40-49") %>% select(daysreg_07), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2008 == "40-49") %>% select(daysreg_08), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2009 == "40-49") %>% select(daysreg_09), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2010 == "40-49") %>% select(daysreg_10), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2011 == "40-49") %>% select(daysreg_11), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2012 == "40-49") %>% select(daysreg_12), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2013 == "40-49") %>% select(daysreg_13), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2014 == "40-49") %>% select(daysreg_14), na.rm = TRUE))/365 
+
+exposed.person.years.IBS.age.group.5 <- (sum(reg1 %>% filter(IBS_age_group_2005 == "40-49") %>% select(daysreg_05), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2006 == "40-49") %>% select(daysreg_06), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2007 == "40-49") %>% select(daysreg_07), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2008 == "40-49") %>% select(daysreg_08), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2009 == "40-49") %>% select(daysreg_09), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2010 == "40-49") %>% select(daysreg_10), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2011 == "40-49") %>% select(daysreg_11), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2012 == "40-49") %>% select(daysreg_12), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2013 == "40-49") %>% select(daysreg_13), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2014 == "40-49") %>% select(daysreg_14), na.rm = TRUE))/365 
+
+
+unexposed.person.years.IBS.age.group.6 <- (sum(reg3 %>% filter(IBS_age_group_2005 == "50-59") %>% select(daysreg_05), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2006 == "50-59") %>% select(daysreg_06), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2007 == "50-59") %>% select(daysreg_07), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2008 == "50-59") %>% select(daysreg_08), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2009 == "50-59") %>% select(daysreg_09), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2010 == "50-59") %>% select(daysreg_10), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2011 == "50-59") %>% select(daysreg_11), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2012 == "50-59") %>% select(daysreg_12), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2013 == "50-59") %>% select(daysreg_13), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2014 == "50-59") %>% select(daysreg_14), na.rm = TRUE))/365 
+
+exposed.person.years.IBS.age.group.6 <- (sum(reg1 %>% filter(IBS_age_group_2005 == "50-59") %>% select(daysreg_05), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2006 == "50-59") %>% select(daysreg_06), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2007 == "50-59") %>% select(daysreg_07), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2008 == "50-59") %>% select(daysreg_08), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2009 == "50-59") %>% select(daysreg_09), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2010 == "50-59") %>% select(daysreg_10), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2011 == "50-59") %>% select(daysreg_11), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2012 == "50-59") %>% select(daysreg_12), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2013 == "50-59") %>% select(daysreg_13), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2014 == "50-59") %>% select(daysreg_14), na.rm = TRUE))/365 
+
+unexposed.person.years.IBS.age.group.7 <- (sum(reg3 %>% filter(IBS_age_group_2005 == "60-69") %>% select(daysreg_05), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2006 == "60-69") %>% select(daysreg_06), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2007 == "60-69") %>% select(daysreg_07), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2008 == "60-69") %>% select(daysreg_08), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2009 == "60-69") %>% select(daysreg_09), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2010 == "60-69") %>% select(daysreg_10), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2011 == "60-69") %>% select(daysreg_11), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2012 == "60-69") %>% select(daysreg_12), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2013 == "60-69") %>% select(daysreg_13), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2014 == "60-69") %>% select(daysreg_14), na.rm = TRUE))/365 
+
+exposed.person.years.IBS.age.group.7 <- (sum(reg1 %>% filter(IBS_age_group_2005 == "60-69") %>% select(daysreg_05), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2006 == "60-69") %>% select(daysreg_06), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2007 == "60-69") %>% select(daysreg_07), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2008 == "60-69") %>% select(daysreg_08), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2009 == "60-69") %>% select(daysreg_09), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2010 == "60-69") %>% select(daysreg_10), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2011 == "60-69") %>% select(daysreg_11), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2012 == "60-69") %>% select(daysreg_12), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2013 == "60-69") %>% select(daysreg_13), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2014 == "60-69") %>% select(daysreg_14), na.rm = TRUE))/365 
+
+unexposed.person.years.IBS.age.group.8 <- (sum(reg3 %>% filter(IBS_age_group_2005 == "70-79") %>% select(daysreg_05), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2006 == "70-79") %>% select(daysreg_06), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2007 == "70-79") %>% select(daysreg_07), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2008 == "70-79") %>% select(daysreg_08), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2009 == "70-79") %>% select(daysreg_09), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2010 == "70-79") %>% select(daysreg_10), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2011 == "70-79") %>% select(daysreg_11), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2012 == "70-79") %>% select(daysreg_12), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2013 == "70-79") %>% select(daysreg_13), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2014 == "70-79") %>% select(daysreg_14), na.rm = TRUE))/365 
+
+exposed.person.years.IBS.age.group.8 <- (sum(reg1 %>% filter(IBS_age_group_2005 == "70-79") %>% select(daysreg_05), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2006 == "70-79") %>% select(daysreg_06), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2007 == "70-79") %>% select(daysreg_07), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2008 == "70-79") %>% select(daysreg_08), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2009 == "70-79") %>% select(daysreg_09), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2010 == "70-79") %>% select(daysreg_10), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2011 == "70-79") %>% select(daysreg_11), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2012 == "70-79") %>% select(daysreg_12), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2013 == "70-79") %>% select(daysreg_13), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2014 == "70-79") %>% select(daysreg_14), na.rm = TRUE))/365 
+
+
+
+unexposed.person.years.IBS.age.group.9 <- (sum(reg3 %>% filter(IBS_age_group_2005 == "80+") %>% select(daysreg_05), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2006 == "80+") %>% select(daysreg_06), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2007 == "80+") %>% select(daysreg_07), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2008 == "80+") %>% select(daysreg_08), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2009 == "80+") %>% select(daysreg_09), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2010 == "80+") %>% select(daysreg_10), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2011 == "80+") %>% select(daysreg_11), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2012 == "80+") %>% select(daysreg_12), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2013 == "80+") %>% select(daysreg_13), na.rm = TRUE) + sum(reg3 %>% filter(IBS_age_group_2014 == "80+") %>% select(daysreg_14), na.rm = TRUE))/365 
+
+exposed.person.years.IBS.age.group.9 <- (sum(reg1 %>% filter(IBS_age_group_2005 == "80+") %>% select(daysreg_05), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2006 == "80+") %>% select(daysreg_06), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2007 == "80+") %>% select(daysreg_07), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2008 == "80+") %>% select(daysreg_08), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2009 == "80+") %>% select(daysreg_09), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2010 == "80+") %>% select(daysreg_10), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2011 == "80+") %>% select(daysreg_11), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2012 == "80+") %>% select(daysreg_12), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2013 == "80+") %>% select(daysreg_13), na.rm = TRUE) + sum(reg1 %>% filter(IBS_age_group_2014 == "80+") %>% select(daysreg_14), na.rm = TRUE))/365 
+
+
+
+unexposed.person.years.IBS.age.groups <- c(unexposed.person.years.IBS.age.group.1, unexposed.person.years.IBS.age.group.2, unexposed.person.years.IBS.age.group.3, unexposed.person.years.IBS.age.group.4, unexposed.person.years.IBS.age.group.5, unexposed.person.years.IBS.age.group.6, unexposed.person.years.IBS.age.group.7, unexposed.person.years.IBS.age.group.8, unexposed.person.years.IBS.age.group.9)
+
+
+exposed.person.years.IBS.age.groups <- c(exposed.person.years.IBS.age.group.1, exposed.person.years.IBS.age.group.2, exposed.person.years.IBS.age.group.3, exposed.person.years.IBS.age.group.4, exposed.person.years.IBS.age.group.5, exposed.person.years.IBS.age.group.6, exposed.person.years.IBS.age.group.7, exposed.person.years.IBS.age.group.8, exposed.person.years.IBS.age.group.9)
+
+
+person.years.IBS.age.groups <- unexposed.person.years.IBS.age.groups + exposed.person.years.IBS.age.groups 
+
+
+unexposed.IBS.data <- IBS.data %>% filter(!(studyid %in% panorama$studyid))
+exposed.IBS.data.causal <- IBS.data %>% filter(studyid %in% IBS.pano.causal.timeline$studyid)
+
+
+unexposed.num.IBS.age.groups <- data.frame(table(unexposed.IBS.data$IBS_age_group))$Freq
+exposed.num.IBS.age.groups <- c(data.frame(table(exposed.IBS.data.causal$IBS_age_group))$Freq)
+
+
+num.IBS.age.groups <- data.frame(table(IBS.data$IBS_age_group))$Freq
+
+num.IBS.age.groups <- data.frame(table(IBS.data$IBS_age_group))$Freq
+
+# unexposed.IBS.incidence.age.groups <- unname(unexposed.num.IBS.age.groups/unexposed.person.years.IBS.age.groups * 100000)
+# exposed.IBS.incidence.age.groups <- unname(exposed.num.IBS.age.groups/exposed.person.years.IBS.age.groups * 100000)
+
+IBS.incidence.age.groups <- unname(num.IBS.age.groups/person.years.IBS.age.groups * 100000)
+
+
+unexposed.IBS.incidence.age.groups.std.err <- unname(sqrt(unexposed.num.IBS.age.groups)/unexposed.person.years.IBS.age.groups * 100000)
+exposed.IBS.incidence.age.groups.std.err <- unname(sqrt(exposed.num.IBS.age.groups)/exposed.person.years.IBS.age.groups * 100000)
+
+IBS.incidence.age.groups.std.err <- unname(sqrt(num.IBS.age.groups)/person.years.IBS.age.groups * 100000)
+
+
+#names(table(IBS.data$IBS_age_group))
+
+# IBS.age.incidence <- data.frame(Age_Group = names(table(IBS.data$IBS_age_group)), Unexposed_Incidence = unexposed.IBS.incidence.age.groups, Unexposed_Std_Err = unexposed.IBS.incidence.age.groups.std.err, Exposed_Incidence = exposed.IBS.incidence.age.groups, Exposed_Std_Err = exposed.IBS.incidence.age.groups.std.err)
+
+
+IBS.age.incidence <- data.frame(Age_Group = names(table(IBS.data$IBS_age_group)), Incidence = IBS.incidence.age.groups, Std_Err = IBS.incidence.age.groups.std.err)
+knitr::kable(IBS.age.incidence)
+
+
+
+```
+
+
+### Difference in Age for those with FBI in the 1-45 days prior to IBS
+
+```{r}
+
+exposed.IBS <- IBS.data %>% filter(studyid %in% IBS.pano.causal.timeline$studyid)
+unexposed.IBS <- IBS.data %>% filter(!(studyid %in% panorama$studyid))
+
+
+IBS.data <- IBS.data %>% mutate(exposed = as.factor(ifelse(studyid %in% IBS.pano.causal.timeline$studyid, 1, 0)))
+IBS.data$IBS_age[which(IBS.data$IBS_age < 0)] <- 0
+
+### median, range age 
+
+IBS.age.group.stats <- IBS.data %>% group_by(exposed) %>% summarize(median(IBS_age), min(IBS_age), max(IBS_age))
+
+knitr::kable(IBS.age.group.stats)
+### highly non-normal so use wilcox test instead
+
+# qqnorm(exposed.IBS$IBS_age, pch = 1)
+# qqline(exposed.IBS$IBS_age, col = "red", lwd = 2)
+# 
+# 
+# qqnorm(unexposed.IBS$IBS_age, pch = 1)
+# qqline(unexposed.IBS$IBS_age, col = "red", lwd = 2)
+# 
+# 
+# hist(exposed.IBS$IBS_age)
+# hist(unexposed.IBS$IBS_age)
+
+### use nonparametric wilcox test for difference in medians
+library(coin)
+wilc.test <- wilcox_test(IBS_age ~ exposed, data = IBS.data, conf.int = TRUE, conf.level = 0.95, distribution = "asymptotic", alternative = "two.sided")
+
+
+print(wilc.test)
+
+N <- 2000
+set.seed(100)
+
+
+exposed.age <- exposed.IBS$IBS_age
+unexposed.age <- unexposed.IBS$IBS_age
+t <- median(exposed.age) - median(unexposed.age)
+
+randomize.test <- function(x, y){
+  n1 <- length(x)
+  n2 <- length(y)
+  x.y <- c(x, y)
+  s <- sample(x.y, size = length(x.y), replace = FALSE)
+  x.star <- s[1:n1]
+  y.star <- s[c(n1 + 1):(length(s))]
+  t.star <- median(x.star) - median(y.star)
+}
+
+
+t.star <- sapply(1:N, function(i){randomize.test(exposed.age, unexposed.age)})
+p.value <- (sum(t.star >= abs(t)) + sum(t.star <= -abs(t)))/N
+
+```
+
+- Using the randomization test: p value is `r p.value`
+
+
+

@@ -1,0 +1,74 @@
+---
+title: "RA Sensitivity Survival Analysis"
+output: word_document
+knit: (function(inputFile, encoding) { rmarkdown::render(inputFile, encoding = encoding, output_file = file.path("R:/bcrandles-15-180/Rheumatological/Results", format(Sys.time(), "%d-%m-%Y %Hh%Mm%Ss RA Sensitivity Survival Analysis.docx")))})
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE, cache = FALSE, cache.lazy = FALSE)
+knitr::opts_knit$set(root.dir = "R:/bcrandles-15-180/Rheumatological/")
+### Set working directory for all analyses
+```
+
+```{r }
+### Purpose: run survival model for sensitivity analysis for reactive arthritis 
+### Any of those with the potential exposure and no panorama vs unexposed
+### Author: Bryn Crandles
+### R version: 4.0.5
+### Date: Aug 2023
+
+rm(list = ls())
+library(survival)
+library(ggplot2)
+library(ggpubr)
+library(survminer)
+library(gtsummary)
+
+RA.surv.data <- readr::read_csv("Data/10-08-2023 18h38m49s RA Sensitivity Survival Data.csv")
+
+
+
+
+
+RA.surv.data$tstart2 <- RA.surv.data$tstart
+RA.surv.data$tstart2[which(RA.surv.data$tstart2 < 0)] <- 0
+RA.surv.data$tstop2 <- RA.surv.data$tstop
+RA.surv.data$tstop2[which(RA.surv.data$tstop2 < 0)] <- 0
+# 
+# length(which(AS.surv.data$start2 == AS.surv.data$stop2))
+# length(which(AS.surv.data$stop2 == 0))
+# 
+
+
+RA.surv.data.2 <- RA.surv.data[which(RA.surv.data$sex == "M" | RA.surv.data$sex == "F"), ]
+RA.surv.data.3 <- RA.surv.data.2[which(RA.surv.data.2$tstart2 < RA.surv.data.2$tstop2), ]
+
+
+RA.surv.data.3$exp <- as.factor(RA.surv.data.3$exp)
+
+RA.surv.data.3$sex <- as.factor(RA.surv.data.3$sex)
+#RA.surv.data.3$sex <- relevel(RA.surv.data.3$sex, ref = "M")
+RA.surv.data.3$income_band <- as.factor(RA.surv.data.3$income_band)
+RA.surv.data.3$CCI <- as.factor(RA.surv.data.3$CCI)
+
+#table(AS.surv.data.3$sex)
+# AS.main.reg <- coxph(Surv(start, stop, status) ~ factor(exp) + factor(sex) + factor(income_band) + factor(CCI), data = AS.surv.data.2, cluster = studyid, control = coxph.control(timefix = F)) %>% 
+#   gtsummary::tbl_regression(exp = TRUE)
+
+
+# gt::gtsave(as_gt(AS.main.reg), filename = "AS_main_surv_results_March_28.html")
+```
+
+
+
+```{r}
+# with negative start times removed
+RA.sens.reg.2 <- coxph(Surv(tstart2, tstop2, RA_event) ~ (exp) + (sex) + (income_band) + (CCI), data = RA.surv.data.3, cluster = studyid, control = coxph.control(timefix = F)) %>% 
+  gtsummary::tbl_regression(exp = TRUE)
+
+
+RA.sens.reg.2
+
+#gt::gtsave(as_gt(AS.main.reg.2), filename = "Data/AS_main_surv_results_")
+
+```

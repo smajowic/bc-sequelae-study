@@ -1,0 +1,66 @@
+---
+title: "IBS RR Estimates for PAFs"
+output: word_document
+date: "`r format(Sys.time(), '%B %d, %Y')`"
+knit: (function(inputFile, encoding) { rmarkdown::render(inputFile, encoding = encoding, output_file = file.path("R:/bcrandles-15-180/Gastro/Gastro-V2/Results", format(Sys.time(), "%d-%m-%Y %Hh%Mm%Ss IBS HR Model for PAFs V2.docx")))})
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE, cache = FALSE, cache.lazy = FALSE)
+knitr::opts_knit$set(root.dir = "R:/bcrandles-15-180/Gastro/Gastro-V2/")
+### Set working directory for all analyses
+```
+
+```{r}
+### Purpose: run survival model for adjusted PAFs for IBS 
+###         Divide into 13 exposures + potential exposures
+###         REVISED JULY -  STRICT STUDY PERIOD 2008-2014
+###         REVISION AUGUST - REMOVE SERVUNITS < 0 IN MSP 
+### Author: Bryn Crandles
+### R version: 4.0.5
+### Date: August 2023
+rm(list = ls())
+library(survival)
+library(ggplot2)
+library(ggpubr)
+library(survminer)
+library(gtsummary)
+library(dplyr)
+
+IBS.surv.data <- readr::read_csv("Data/29-08-2023 12h12m39s IBS Survival Data for PAFs V3.csv")
+colnames(IBS.surv.data)
+
+
+
+
+IBS.surv.data$start2 <- IBS.surv.data$tstart
+IBS.surv.data$start2[which(IBS.surv.data$start2 < 0)] <- 0
+IBS.surv.data$stop2 <- IBS.surv.data$tstop
+IBS.surv.data$stop2[which(IBS.surv.data$stop2 < 0)] <- 0
+
+
+IBS.surv.data.2 <- IBS.surv.data[which(IBS.surv.data$sex == "M" | IBS.surv.data$sex == "F"), ]
+IBS.surv.data.3 <- IBS.surv.data.2[which(IBS.surv.data.2$start2 < IBS.surv.data.2$stop2), ]
+
+IBS.surv.data.3$campy <- as.factor(IBS.surv.data.3$campy)
+
+IBS.surv.data.4 <- IBS.surv.data.3 %>% mutate(across(c(sex, campy, salmonella, paratyphi, typhi, yersinia, shigella, crypto, cyclospora, hepA, giardia, listeria, STEC, vibrio, potexp, CCI, income_band), as.factor))
+#IBS.surv.data.4$sex <- relevel(IBS.surv.data.4$sex, ref = "M")
+
+
+```
+
+
+
+```{r}
+# with negative start times removed
+IBS.reg <- coxph(Surv(start2, stop2, status) ~ campy + salmonella + paratyphi + typhi + yersinia + shigella + crypto + cyclospora + hepA + giardia + listeria + STEC + vibrio + potexp + (sex) + (income_band) + (CCI), data = IBS.surv.data.4, cluster = studyid, control = coxph.control(timefix = F)) %>% 
+  gtsummary::tbl_regression(exp = TRUE)
+
+IBS.reg
+
+#gt::gtsave(as_gt(IBS.main.reg.2), filename = "PAF-/IBS_main_surv_results_")
+
+```
+
+

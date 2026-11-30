@@ -1,0 +1,1790 @@
+---
+title: "Kidney Analysis - January 2023"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+
+```{r}
+### Purpose: Analyze kidney outcomes for the people with kidney outcomes in the wash-in or study periods
+### UPDATED - Jan 2023 with kidney timeline with new definitions of CKD and dialysis
+### New CKD definition: >= 1 hospitalization with code N18.1, N18.2, N18.3, N18.4, or N18.9 or >= 1 physician visit with code 585.1, 585.2, 585.3, 585.4, OR 585.9
+### New version: subtract those with pre-existing kidney conditions for a better estimate of #s
+### Author: Bryn Crandles
+### Date: January 2023
+### R version: 4.0.5
+
+rm(list = ls())
+setwd("R:/bcrandles-15-180/Revised-CKD-Analysis/")
+library(dplyr)
+
+### load kidney timeline data from "Make_Kidney_Timeline_Data_Set_Jan_2023.R"
+kidney.timeline <- read.csv("Data/kidney_timeline_new_definitions_jan_2023.csv")[ , -1]
+
+
+### find people with kidney outcomes
+kidney.outcomes.ind <- apply(t(apply(kidney.timeline[ , 2:15], 1, function(x){grepl("AKI|CKD|HUS|DIA|KT|ESKD", x)})), 1, any)
+#kidney.outcomes.ind <- apply(apply(kidney.timeline[, 2:15], 2, function(x){grepl("AKI|CKD|HUS|DIA|KT|ESKD", x)}), 1, any)
+sum(kidney.outcomes.ind)
+sum(!kidney.outcomes.ind)
+pano.with.kidney.outcomes <- kidney.timeline[which(kidney.outcomes.ind), ]
+
+#write.csv(pano.with.kidney.outcomes, "Data//pano_with_kidney_outcomes.csv")
+
+### load dialysis data - find all the dialysis visits
+dialysis <- read.csv("Data/coh1_dia_jan_2023.csv")
+dialysis <- dialysis[order(dialysis$studyid, dialysis$ADDATE), ]
+
+### attach variables indicating when dialysis started and for how long
+### columns of dates for each event
+DIA.date.col <- apply(pano.with.kidney.outcomes, 1, function(x){which(grepl("DIA", x)) + 14})
+FBI1.date.col <- apply(pano.with.kidney.outcomes, 1, function(x){which(grepl("FBI1", x)) + 14})
+FBI2.date.col <- apply(pano.with.kidney.outcomes, 1, function(x){which(grepl("FBI2", x)) + 14})
+FBI3.date.col <- apply(pano.with.kidney.outcomes, 1, function(x){which(grepl("FBI3", x)) + 14})
+FBI4.date.col <- apply(pano.with.kidney.outcomes, 1, function(x){which(grepl("FBI4", x)) + 14})
+pano.with.kidney.outcomes$time_on_dialysis <- NA
+
+num.FBI <- apply(pano.with.kidney.outcomes, 1, function(x){sum(grepl("FBI", x))})
+table(num.FBI)
+pano.with.kidney.outcomes$time_from_FBI1_to_DIA <- NA
+pano.with.kidney.outcomes$time_from_FBI2_to_DIA <- NA
+pano.with.kidney.outcomes$time_from_FBI3_to_DIA <- NA
+pano.with.kidney.outcomes$time_from_FBI4_to_DIA <- NA
+pano.with.kidney.outcomes$max_time_between_visits <- NA
+
+### if person has dialysis, find when and for how long
+max.time.between <- numeric(nrow(pano.with.kidney.outcomes))
+for(i in 1:nrow(pano.with.kidney.outcomes)){
+  if(any(grepl("DIA", pano.with.kidney.outcomes[i, ]))){
+    temp <- dialysis[which(dialysis$studyid == pano.with.kidney.outcomes$studyid[i]), ]
+    pano.with.kidney.outcomes$time_on_dialysis[i] <- diff(range(as.Date(temp$ADDATE)))
+    max.time.between[i] <- ifelse(nrow(temp) == 1, 0, max(diff(as.Date(temp$ADDATE))))
+    pano.with.kidney.outcomes$max_time_between_visits[i] <- ifelse(nrow(temp) == 1, 0, max(diff(as.Date(temp$ADDATE))))
+    # if(all(diff(as.Date(temp$ADDATE)) <=30)){ 
+    #   print("TRUE")
+    # }else {
+    #   print("FALSE")
+    # }
+    ### time from first FBI to dialysis
+    pano.with.kidney.outcomes$time_from_FBI1_to_DIA[i] <- as.Date(pano.with.kidney.outcomes[i, DIA.date.col[[i]]]) - as.Date(pano.with.kidney.outcomes[i, FBI1.date.col[i]])
+    ### if they have second, third, fourth FBI, find time to dialysis
+    pano.with.kidney.outcomes$time_from_FBI2_to_DIA[i] <- ifelse(length(FBI2.date.col[[i]]) == 0, NA, as.Date(pano.with.kidney.outcomes[i, DIA.date.col[[i]]]) - as.Date(pano.with.kidney.outcomes[i, FBI2.date.col[[i]]]))
+    pano.with.kidney.outcomes$time_from_FBI3_to_DIA[i] <- ifelse(length(FBI3.date.col[[i]]) == 0, NA, as.Date(pano.with.kidney.outcomes[i, DIA.date.col[[i]]]) - as.Date(pano.with.kidney.outcomes[i, FBI3.date.col[[i]]]))
+    pano.with.kidney.outcomes$time_from_FBI4_to_DIA[i] <- ifelse(length(FBI4.date.col[[i]]) == 0, NA, as.Date(pano.with.kidney.outcomes[i, DIA.date.col[[i]]]) - as.Date(pano.with.kidney.outcomes[i, FBI4.date.col[[i]]]))
+  } 
+}
+
+### add 1 to time on dialysis (otherwise if they are on dialysis for 1 day it will say "0")
+pano.with.kidney.outcomes$time_on_dialysis <- pano.with.kidney.outcomes$time_on_dialysis + 1
+
+
+### save this data set with dialysis attached
+write.csv(pano.with.kidney.outcomes, "pano_with_kidney_outcomes_and_dialysis_jan_2023.csv")
+
+### load people with AKI in the causal window
+AKI.causal.window.all <- read.csv("Data/pano_AKI_causal_window_new_jan_2023.csv")[ , -1] ### (from R code "Pano_AKI_Analysis_Jan_2023.R")
+### create variable with time from FBI to AKI, and find age at AKI
+AKI.causal.window.all$time_from_FBI_to_AKI <- as.Date(AKI.causal.window.all$AKI_date) - as.Date(AKI.causal.window.all$FBI_date)
+AKI.causal.window.all$FBI_age <- NA
+
+### variable to attach time on dialysis
+AKI.causal.window.all$time_on_dialysis <- NA
+
+
+### calculate time from FBI to other kidney events
+AKI.causal.window.all$time_from_FBI_to_CKD <- NA
+AKI.causal.window.all$time_from_FBI_to_ESKD <- NA
+AKI.causal.window.all$time_from_FBI_to_KT <- NA
+### columns that contain dates of kidney events
+CKD.date.col <- apply(AKI.causal.window.all, 1, function(x){which(grepl("CKD", x)) + 14})
+ESKD.date.col <- apply(AKI.causal.window.all, 1, function(x){which(grepl("ESKD", x)) + 14})
+KT.date.col <- apply(AKI.causal.window.all, 1, function(x){which(grepl("KT", x)) + 14})
+
+for(i in 1:nrow(AKI.causal.window.all)){
+  ### find which FBI has AKI in causal window, and then use this age and date to calculate time from FBI to dialysis
+  if(AKI.causal.window.all$FBI_causal[i] == "FBI1"){
+    AKI.causal.window.all$FBI_age[i] <- AKI.causal.window.all$FBI1_age[i]
+    AKI.causal.window.all$time_from_FBI_to_DIA[i] <- pano.with.kidney.outcomes$time_from_FBI1_to_DIA[pano.with.kidney.outcomes$studyid == AKI.causal.window.all$studyid[i]]
+  } else if (AKI.causal.window.all$FBI_causal[i] == "FBI2"){
+    AKI.causal.window.all$FBI_age[i] <- AKI.causal.window.all$FBI2_age[i]
+    AKI.causal.window.all$time_from_FBI_to_DIA[i] <- pano.with.kidney.outcomes$time_from_FBI2_to_DIA[pano.with.kidney.outcomes$studyid == AKI.causal.window.all$studyid[i]]
+  } else if(AKI.causal.window.all$FBI_causal[i] == "FBI3"){
+    AKI.causal.window.all$FBI_age[i] <- AKI.causal.window.all$FBI3_age[i]
+    AKI.causal.window.all$time_from_FBI_to_DIA[i] <- pano.with.kidney.outcomes$time_from_FBI3_to_DIA[pano.with.kidney.outcomes$studyid == AKI.causal.window.all$studyid[i]]
+  }
+  ### attach time on dialysis
+  AKI.causal.window.all$time_on_dialysis[i] <- pano.with.kidney.outcomes$time_on_dialysis[pano.with.kidney.outcomes$studyid == AKI.causal.window.all$studyid[i]]
+  ### if they have kidney events, calculate time from FBI and AKI to these events
+  AKI.causal.window.all$time_from_FBI_to_CKD[i] <- ifelse(length(CKD.date.col[[i]]) == 0, NA, as.Date(AKI.causal.window.all[i, CKD.date.col[[i]]]) - as.Date(AKI.causal.window.all$FBI_date[i]))
+  AKI.causal.window.all$time_from_AKI_to_CKD[i] <- ifelse(length(CKD.date.col[[i]]) == 0, NA, as.Date(AKI.causal.window.all[i, CKD.date.col[[i]]]) - as.Date(AKI.causal.window.all$AKI_date[i]))
+  AKI.causal.window.all$time_from_FBI_to_ESKD[i] <- ifelse(length(ESKD.date.col[[i]]) == 0, NA, as.Date(AKI.causal.window.all[i, ESKD.date.col[[i]]]) - as.Date(AKI.causal.window.all$FBI_date[i]))
+  AKI.causal.window.all$time_from_AKI_to_ESKD[i] <- ifelse(length(ESKD.date.col[[i]]) == 0, NA, as.Date(AKI.causal.window.all[i, ESKD.date.col[[i]]]) - as.Date(AKI.causal.window.all$AKI_date[i]))
+  AKI.causal.window.all$time_from_FBI_to_KT[i] <- ifelse(length(KT.date.col[[i]]) == 0, NA, as.Date(AKI.causal.window.all[i, KT.date.col[[i]]]) - as.Date(AKI.causal.window.all$FBI_date[i]))
+  AKI.causal.window.all$time_from_AKI_to_KT[i] <- ifelse(length(KT.date.col[[i]]) == 0, NA, as.Date(AKI.causal.window.all[i, KT.date.col[[i]]]) - as.Date(AKI.causal.window.all$AKI_date[i]))
+  AKI.causal.window.all$time_from_CKD_to_ESKD[i] <- ifelse(length(CKD.date.col[[i]]) == 0 | length(ESKD.date.col[[i]]) == 0, NA, as.Date(AKI.causal.window.all[i, ESKD.date.col[[i]]]) - as.Date(AKI.causal.window.all[i, CKD.date.col[[i]]]))
+  AKI.causal.window.all$time_from_CKD_to_KT[i] <- ifelse(length(KT.date.col[[i]]) == 0 | length(CKD.date.col[[i]]) == 0, NA, as.Date(AKI.causal.window.all[i, KT.date.col[[i]]]) - as.Date(AKI.causal.window.all[i, CKD.date.col[[i]]]))
+  AKI.causal.window.all$time_from_ESKD_to_KT[i] <- ifelse(length(KT.date.col[[i]]) == 0 | length(ESKD.date.col[[i]]) == 0, NA, as.Date(AKI.causal.window.all[i, KT.date.col[[i]]]) - as.Date(AKI.causal.window.all[i, ESKD.date.col[[i]]]))
+}
+
+
+### calculate age at AKI from FBI age variable created
+AKI.causal.window.all$age_at_AKI <- AKI.causal.window.all$FBI_age + AKI.causal.window.all$time_from_FBI_to_AKI/365
+AKI.causal.window.all$age_at_AKI
+
+length(which(AKI.causal.window.all$time_on_dialysis < 30))
+
+
+
+### load people with HUS in the causal window
+pano.with.HUS.timeline <- read.csv("Data/pano_with_HUS_kidney_timeline_jan_2023.csv")[ , -1] ### (from R code "Describe_Panorama_Kidney_Outcomes_without_Timing_Jan_2023.R")
+
+
+### does anyone have more than one FBI
+num.FBI <- apply(pano.with.HUS.timeline[ , 2:15], 1, function(x){sum(grepl("FBI", x))})
+any(num.FBI > 1) ### no.
+
+### order people by study id 
+pano.with.HUS.timeline <- pano.with.HUS.timeline[order(pano.with.HUS.timeline$studyid), ]
+
+
+### when do FBI occur -- everyone has only one FBI 
+FBI.date.col <- apply(pano.with.HUS.timeline, 1, function(x){which(grepl("FBI", x)) + 14})
+HUS.date.col <- apply(pano.with.HUS.timeline, 1, function(x){which(grepl("HUS", x)) + 14})
+DIA.date.col <- apply(pano.with.HUS.timeline, 1, function(x){which(grepl("DIA", x)) + 14})
+# colnames(pano.with.HUS.timeline)[apply(pano.with.HUS.timeline, 1, function(x){which(grepl("FBI", x)) + 14})]
+
+### calculate time from FBI to HUS and age at HUS for each person
+pano.with.HUS.timeline$time_from_FBI_to_HUS <- rep(NA, length(FBI.date.col))
+pano.with.HUS.timeline$age_at_HUS <- NA
+pano.with.HUS.timeline$time_from_FBI_to_AKI <- NA
+
+for(i in 1:nrow(pano.with.HUS.timeline)){
+  pano.with.HUS.timeline$time_from_FBI_to_HUS[i] <- as.Date(pano.with.HUS.timeline[i, HUS.date.col[i]]) - as.Date(pano.with.HUS.timeline[i, FBI.date.col[i]])
+  pano.with.HUS.timeline$age_at_HUS[i] <- pano.with.HUS.timeline$FBI1_age[i] + pano.with.HUS.timeline$time_from_FBI_to_HUS[i]/365
+  pano.with.HUS.timeline$time_from_FBI_to_DIA[i] <- pano.with.kidney.outcomes$time_from_FBI1_to_DIA[pano.with.kidney.outcomes$studyid == pano.with.HUS.timeline$studyid[i]]
+  pano.with.HUS.timeline$time_on_dialysis[i] <- pano.with.kidney.outcomes$time_on_dialysis[pano.with.kidney.outcomes$studyid == pano.with.HUS.timeline$studyid[i]]
+  pano.with.HUS.timeline$time_from_FBI_to_AKI[i] <- ifelse(length(which(AKI.causal.window.all$studyid == pano.with.HUS.timeline$studyid[i])) == 0, NA, as.Date(AKI.causal.window.all$AKI_date[which(AKI.causal.window.all$studyid == pano.with.HUS.timeline$studyid[i])]) - as.Date(AKI.causal.window.all$FBI_date[which(AKI.causal.window.all$studyid == pano.with.HUS.timeline$studyid[i])]))
+}
+
+
+### people who have HUS and also AKI in the causal window - we want to consider them as HUS (with or without AKI)
+### remove people with HUS from AKI 
+AKI.causal.no.HUS <- AKI.causal.window.all[-which(AKI.causal.window.all$studyid %in% pano.with.HUS.timeline$studyid), ]
+
+
+#####---------------------------------------------#####
+#####------ 307 PEOPLE WITH AKI AND NO HUS -------#####
+#####---------------------------------------------#####
+
+### median time to AKI
+median(AKI.causal.no.HUS$time_from_FBI_to_AKI)
+range(AKI.causal.no.HUS$time_from_FBI_to_AKI)
+
+### median age at AKI
+median(AKI.causal.no.HUS$age_at_AKI)
+range(AKI.causal.no.HUS$age_at_AKI)
+
+### proportion of male
+table(AKI.causal.no.HUS$sex)
+table(AKI.causal.no.HUS$sex)/nrow(AKI.causal.no.HUS) * 100
+
+### Does anyone have chronic kidney issues before FBI?
+length(which(AKI.causal.no.HUS$time_from_FBI_to_ESKD < 0))
+
+AKI.causal.no.HUS$time_from_FBI_to_KT[which(AKI.causal.no.HUS$time_from_FBI_to_ESKD < 0)]
+
+AKI.causal.no.HUS$time_from_FBI_to_DIA[which(AKI.causal.no.HUS$time_from_FBI_to_ESKD < 0)]
+AKI.causal.no.HUS$time_on_dialysis[which(AKI.causal.no.HUS$time_from_FBI_to_ESKD < 0)]
+
+length(which(AKI.causal.no.HUS$time_from_FBI_to_DIA < 0 & abs(AKI.causal.no.HUS$time_from_FBI_to_DIA) < AKI.causal.no.HUS$time_on_dialysis))
+AKI.causal.no.HUS[(which(AKI.causal.no.HUS$time_from_FBI_to_DIA < 0 & abs(AKI.causal.no.HUS$time_from_FBI_to_DIA) < AKI.causal.no.HUS$time_on_dialysis)), ]
+
+AKI.causal.no.HUS.2 <- AKI.causal.no.HUS[-which((AKI.causal.no.HUS$time_from_FBI_to_ESKD < 0) | (AKI.causal.no.HUS$time_from_FBI_to_DIA < 0 & abs(AKI.causal.no.HUS$time_from_FBI_to_DIA) < AKI.causal.no.HUS$time_on_dialysis)), ]
+
+length(which(AKI.causal.no.HUS.2$time_from_FBI_to_CKD < 0))
+
+AKI.causal.no.HUS.2$time_from_FBI_to_KT[which(AKI.causal.no.HUS.2$time_from_FBI_to_CKD < 0)]
+
+### remove people with CKD before FBI
+AKI.causal.no.HUS.3 <- AKI.causal.no.HUS.2[-which(AKI.causal.no.HUS.2$time_from_FBI_to_CKD < 0), ]
+### who had ESKD in the 0-89 days after
+length(which(AKI.causal.no.HUS.3$time_from_FBI_to_ESKD > 0 & AKI.causal.no.HUS.3$time_from_FBI_to_ESKD <= 89))
+
+### who had CKD in the 0-89 days after
+length(which(AKI.causal.no.HUS.3$time_from_FBI_to_CKD > 0 & AKI.causal.no.HUS.3$time_from_FBI_to_CKD <= 89))
+### what was their CKD in relation to AKI?
+
+AKI.causal.no.HUS.4 <- AKI.causal.no.HUS.3[which(AKI.causal.no.HUS.3$time_from_FBI_to_CKD > 0 & AKI.causal.no.HUS.3$time_from_FBI_to_CKD <= 89), ]
+
+AKI.causal.no.HUS.4$time_from_FBI_to_AKI
+AKI.causal.no.HUS.4$time_from_AKI_to_CKD
+length(which(AKI.causal.no.HUS.4$time_from_AKI_to_CKD == 0))
+
+### people with dialysis
+length(which(!is.na(AKI.causal.no.HUS$time_on_dialysis)))
+AKI.causal.no.HUS$time_from_FBI_to_DIA[which(AKI.causal.no.HUS$time_from_FBI_to_DIA < 0)]
+AKI.causal.no.HUS$time_on_dialysis[which(AKI.causal.no.HUS$time_from_FBI_to_DIA < 0)]
+
+length(which(AKI.causal.no.HUS$time_from_FBI_to_DIA > 0))
+length(which(AKI.causal.no.HUS$time_from_FBI_to_DIA >= 0 & AKI.causal.no.HUS$time_from_FBI_to_DIA <= 90))
+AKI.causal.no.HUS$time_on_dialysis[(which(AKI.causal.no.HUS$time_from_FBI_to_DIA >= 0 & AKI.causal.no.HUS$time_from_FBI_to_DIA <= 90))]
+length(which(AKI.causal.no.HUS$time_on_dialysis[(which(AKI.causal.no.HUS$time_from_FBI_to_DIA >= 0 & AKI.causal.no.HUS$time_from_FBI_to_DIA <= 90))] <= 30))
+
+
+length(which(AKI.causal.no.HUS$time_from_FBI_to_DIA >  90))
+AKI.causal.no.HUS$time_on_dialysis[which(AKI.causal.no.HUS$time_from_FBI_to_DIA > 90)]
+### when did dialysis occur
+AKI.causal.no.HUS$time_from_FBI_to_DIA[which(AKI.causal.no.HUS$time_from_FBI_to_DIA > 90)]
+range(AKI.causal.no.HUS$time_from_FBI_to_DIA[which(AKI.causal.no.HUS$time_from_FBI_to_DIA > 90)])
+
+length(which(AKI.causal.no.HUS$time_on_dialysis[which(AKI.causal.no.HUS$time_from_FBI_to_DIA > 90)] <= 30))
+
+
+
+### people with causal AKI that have CKD
+AKI.causal.no.HUS.CKD <- AKI.causal.no.HUS[which(apply(AKI.causal.no.HUS, 1, function(x){any(grepl("CKD", x))})), ]
+
+
+### who has CKD in the causal window
+length(which(AKI.causal.no.HUS.CKD$time_from_AKI_to_CKD >= 90))
+AKI.causal.no.HUS.CKD.causal <- AKI.causal.no.HUS.CKD[which(AKI.causal.no.HUS.CKD$time_from_AKI_to_CKD >= 90), ]
+AKI.causal.no.HUS.CKD.causal
+
+
+#### DO ANY OF THESE 13 HAVE ESKD OR LONG TERM DIALYSIS AT FBI ONSET
+length(which(AKI.causal.no.HUS.CKD.causal$time_from_FBI_to_ESKD < 0))
+### no
+
+### does anyone have dialysis before FBI and at onset?
+AKI.causal.no.HUS.CKD.causal$time_from_FBI_to_DIA
+### no
+
+### does anyone have ESKD in the 0-89 days after FBI
+AKI.causal.no.HUS.CKD.causal$time_from_FBI_to_ESKD
+AKI.causal.no.HUS.CKD.causal$time_from_CKD_to_ESKD
+### no
+
+### describe dialysis for these 13 people
+AKI.causal.no.HUS.CKD.causal$time_from_FBI_to_DIA
+AKI.causal.no.HUS.CKD.causal$time_on_dialysis
+
+### does anyone have ESKD >= 1 day after CKD?
+length(which(AKI.causal.no.HUS.CKD.causal$time_from_CKD_to_ESKD >= 1)) ### NO (THE ONE PERSON WAS REMOVED)
+
+AKI.causal.no.HUS.CKD.causal$time_from_FBI_to_KT[(which(AKI.causal.no.HUS.CKD.causal$time_from_CKD_to_ESKD >= 1))] ### no 
+
+AKI.causal.no.HUS.CKD.causal$time_from_FBI_to_DIA[(which(AKI.causal.no.HUS.CKD.causal$time_from_CKD_to_ESKD >= 1))] ### no 
+
+
+### does anyone have ESKD before CKD/FBI
+length(which(AKI.causal.no.HUS.CKD.causal$time_from_CKD_to_ESKD < 1))
+AKI.causal.no.HUS.CKD.causal[which(AKI.causal.no.HUS.CKD.causal$time_from_CKD_to_ESKD < 1), ]
+
+
+### does anyone have KT >= 1 day after CKD?
+length(which(AKI.causal.no.HUS.CKD.causal$time_from_CKD_to_KT >= 1)) ### no
+
+
+### does anyone have KT at all
+any(!is.na(AKI.causal.no.HUS.CKD.causal$time_from_CKD_to_KT)) ### no
+
+
+### median time from AKI to CKD
+median(AKI.causal.no.HUS.CKD.causal$time_from_AKI_to_CKD)
+range(AKI.causal.no.HUS.CKD.causal$time_from_AKI_to_CKD)
+
+### median age at CKD
+AKI.causal.no.HUS.CKD.causal$age_at_CKD <- AKI.causal.no.HUS.CKD.causal$age_at_AKI + AKI.causal.no.HUS.CKD.causal$time_from_AKI_to_CKD/365
+median(AKI.causal.no.HUS.CKD.causal$age_at_CKD)
+range(AKI.causal.no.HUS.CKD.causal$age_at_CKD)
+
+
+### percent male
+table(AKI.causal.no.HUS.CKD.causal$sex)
+
+### people with AKI -> CKD: do any have dialysis - when do they start, for how long
+AKI.causal.no.HUS.CKD.causal$time_from_FBI_to_DIA
+AKI.causal.no.HUS.CKD.causal$time_on_dialysis
+
+
+### ESKD
+
+### who has ESKD >= 90 days after AKI, but no CKD >= 90 days after FBI
+AKI.causal.no.HUS.without.CKD.causal <- AKI.causal.no.HUS[-which(AKI.causal.no.HUS$studyid %in% AKI.causal.no.HUS.CKD.causal$studyid), ]
+
+AKI.ESKD.causal <- AKI.causal.no.HUS.without.CKD.causal[which(AKI.causal.no.HUS.without.CKD.causal$time_from_AKI_to_ESKD >= 90), ]
+
+### do any have CKD before FBI? --- yes
+AKI.ESKD.causal$time_from_FBI_to_CKD
+AKI.ESKD.causal$time_from_FBI_to_CKD < 0
+AKI.ESKD.causal
+
+#### look at their CKD, KT and dialysis
+AKI.ESKD.causal$time_from_FBI_to_KT ### none of these had KT
+AKI.ESKD.causal$time_from_FBI_to_CKD
+AKI.ESKD.causal$time_from_FBI_to_DIA
+AKI.ESKD.causal$time_on_dialysis
+
+
+
+### KT
+### who has KT >=1 day after FBI, but no CKD >= 90 days after FBI, and no ESKD >= 90 days after FBI
+AKI.causal.no.HUS.without.CKD.ESKD.causal <- AKI.causal.no.HUS.without.CKD.causal[-which(AKI.causal.no.HUS.without.CKD.causal$studyid %in% AKI.ESKD.causal$studyid), ]
+
+AKI.KT.causal <- AKI.causal.no.HUS.without.CKD.ESKD.causal[which(AKI.causal.no.HUS.without.CKD.ESKD.causal$time_from_FBI_to_KT >=1), ]
+
+AKI.KT.causal
+
+### remove people with KT and then describe those leftover
+AKI.no.CKD.ESKD.KT.causal <- AKI.causal.no.HUS.without.CKD.ESKD.causal[- which(AKI.causal.no.HUS.without.CKD.ESKD.causal$studyid %in% AKI.KT.causal$studyid ), ]
+
+
+
+
+### how many have CKD before FBI
+length(which(AKI.no.CKD.ESKD.KT.causal$time_from_FBI_to_CKD < 0))
+
+### how many have CKD in the 0-89 days after FBI
+length(which(AKI.no.CKD.ESKD.KT.causal$time_from_FBI_to_CKD >= 0 & AKI.no.CKD.ESKD.KT.causal$time_from_FBI_to_CKD <= 89))
+
+### how many have ESKD before FBI
+length(which(AKI.no.CKD.ESKD.KT.causal$time_from_FBI_to_ESKD < 0))
+
+### how many have ESKD in the 0-89 days after FBI
+length(which(AKI.no.CKD.ESKD.KT.causal$time_from_FBI_to_ESKD >= 0 & AKI.no.CKD.ESKD.KT.causal$time_from_FBI_to_ESKD <= 89))
+
+### how many have KT before FBI
+length(which(AKI.no.CKD.ESKD.KT.causal$time_from_FBI_to_KT < 0))
+### who has KT on day of FBI
+length(which(AKI.no.CKD.ESKD.KT.causal$time_from_FBI_to_KT == 0))
+
+
+### how many are on dialysis on or before FBI onset
+length(which(AKI.no.CKD.ESKD.KT.causal$time_from_FBI_to_DIA <= 0))
+AKI.no.CKD.ESKD.KT.causal$time_from_FBI_to_DIA[which(AKI.no.CKD.ESKD.KT.causal$time_from_FBI_to_DIA <= 0)]
+AKI.no.CKD.ESKD.KT.causal$time_on_dialysis[which(AKI.no.CKD.ESKD.KT.causal$time_from_FBI_to_DIA <= 0)]
+
+
+### how many on dialysis that started after FBI
+length(which(AKI.no.CKD.ESKD.KT.causal$time_from_FBI_to_DIA > 0))
+### within 90 days after
+length(which(AKI.no.CKD.ESKD.KT.causal$time_from_FBI_to_DIA > 0 & AKI.no.CKD.ESKD.KT.causal$time_from_FBI_to_DIA <= 90))
+AKI.no.CKD.ESKD.KT.causal$time_on_dialysis[which(AKI.no.CKD.ESKD.KT.causal$time_from_FBI_to_DIA > 0 & AKI.no.CKD.ESKD.KT.causal$time_from_FBI_to_DIA <= 90)] 
+### 19 on dialysis for < 30 days (acute dialysis)
+
+### how many on dialyis that started more than 90 days after
+length(which(AKI.no.CKD.ESKD.KT.causal$time_from_FBI_to_DIA >90))
+AKI.no.CKD.ESKD.KT.causal$time_from_FBI_to_DIA[which(AKI.no.CKD.ESKD.KT.causal$time_from_FBI_to_DIA >90)]
+AKI.no.CKD.ESKD.KT.causal$time_on_dialysis[which(AKI.no.CKD.ESKD.KT.causal$time_from_FBI_to_DIA >90)]
+
+
+
+######------------------------------------------#####
+######----------- HUS in causal window ----------#####
+#####-------------------------------------------#####
+pano.with.HUS.causal <- pano.with.HUS.timeline[which(pano.with.HUS.timeline$time_from_FBI_to_HUS >= 1 & pano.with.HUS.timeline$time_from_FBI_to_HUS <= 45), ]
+
+pano.with.HUS.causal.no.shigella <- pano.with.HUS.causal[-which(pano.with.HUS.causal$FBI1 == "Shigella Infection"), ]
+
+
+### median time from FBI to HUS
+median(pano.with.HUS.causal.no.shigella$time_from_FBI_to_HUS)
+range(pano.with.HUS.causal.no.shigella$time_from_FBI_to_HUS)
+
+### median age at HUS
+median(pano.with.HUS.causal.no.shigella$age_at_HUS)
+range(pano.with.HUS.causal.no.shigella$age_at_HUS)
+
+
+### percent male
+table(kidney.timeline$sex[which(kidney.timeline$studyid %in% pano.with.HUS.causal.no.shigella$studyid)])
+table(kidney.timeline$sex[which(kidney.timeline$studyid %in% pano.with.HUS.causal.no.shigella$studyid)])/48
+
+
+### who has AKI in causal window
+length(which(pano.with.HUS.causal.no.shigella$time_from_FBI_to_AKI >= 0 & pano.with.HUS.causal.no.shigella$time_from_FBI_to_AKI <= 90))
+length(which(pano.with.HUS.causal.no.shigella$time_from_FBI_to_AKI - pano.with.HUS.causal.no.shigella$time_from_FBI_to_HUS == 0)) ### 8 have AKI + HUS in the same visit
+length(which(pano.with.HUS.causal.no.shigella$time_from_FBI_to_AKI - pano.with.HUS.causal.no.shigella$time_from_FBI_to_HUS > 0)) ### 7 have AKI after HUS
+pano.with.HUS.causal.no.shigella$time_from_FBI_to_AKI - pano.with.HUS.causal.no.shigella$time_from_FBI_to_HUS ### less than 7 days after 
+
+### who has dialysis
+pano.with.HUS.causal.no.shigella$time_from_FBI_to_DIA
+pano.with.HUS.causal.no.shigella$time_on_dialysis
+pano.with.HUS.causal.no.shigella$time_from_FBI_to_AKI
+
+length(which(!is.na(pano.with.HUS.causal.no.shigella$time_from_FBI_to_DIA) & !is.na(pano.with.HUS.causal.no.shigella$time_from_FBI_to_AKI)))
+
+length(which(!is.na(pano.with.HUS.causal.no.shigella$time_from_FBI_to_DIA)))
+
+
+length(which(!is.na(pano.with.HUS.causal.no.shigella$time_from_FBI_to_DIA) & pano.with.HUS.causal.no.shigella$time_from_FBI_to_DIA >= 1 & pano.with.HUS.causal.no.shigella$time_from_FBI_to_DIA <= 17))
+length(which(!is.na(pano.with.HUS.causal.no.shigella$time_from_FBI_to_DIA) & !is.na(pano.with.HUS.causal.no.shigella$time_from_FBI_to_AKI >= 1 & pano.with.HUS.causal.no.shigella$time_from_FBI_to_DIA >= 1 )))
+
+
+pano.with.HUS.causal.no.shigella.with.DIA <- pano.with.HUS.causal.no.shigella[which(!is.na(pano.with.HUS.causal.no.shigella$time_from_FBI_to_DIA )), ]
+
+
+### other people with STEC
+pano.with.HUS.STEC <- pano.with.HUS.timeline[which(pano.with.HUS.timeline$FBI1 == "Escherichia coli Infection (shiga-toxigenic)"), ]
+pano.with.HUS.STEC[-which(pano.with.HUS.STEC$studyid %in% pano.with.HUS.causal.no.shigella$studyid), ]
+
+### all have HUS < 30 days before STEC, and 1-5 have dialysis 3 days after FBI, for < 30 days (acute dialysis)
+
+#####-----------------------------------------------------------------#####
+#####----------- PEOPLE WITH NO AKI/HUS ----------#####
+#####-----------------------------------------------------------------#####
+### remove people with AKI or HUS with STEC or Shigella 
+pano.no.causal.AKI.HUS <- pano.with.kidney.outcomes[-which(pano.with.kidney.outcomes$studyid %in% AKI.causal.no.HUS$studyid | pano.with.kidney.outcomes$studyid %in% pano.with.HUS.STEC$studyid), ]
+
+
+### we know that AKI and HUS are not in causal windows
+### so just compute time from FBI to CKD, time from FBI to ESKD, time from FBI to DIA, time from FBI to KT, time from CKD to ESKD, time from ESKD to KT, time from CKD to KT
+
+
+### calculate number of FBIs
+
+num.FBI <- apply(pano.no.causal.AKI.HUS, 1, function(x){sum(grepl("FBI", x))})
+table(num.FBI)
+
+pano.no.causal.AKI.HUS[which(num.FBI == 3), ]
+
+### remove those who have AKI only or HUS only
+pano.no.causal.AKI.HUS.1 <- pano.no.causal.AKI.HUS[-which(apply(pano.no.causal.AKI.HUS, 1, function(x){any(grepl("AKI", x)) & !any(grepl("HUS|CKD|ESKD|DIA|KT", x))})), ]
+pano.no.causal.AKI.HUS.2 <- pano.no.causal.AKI.HUS.1[-which(apply(pano.no.causal.AKI.HUS.1, 1, function(x){any(grepl("HUS", x)) & !any(grepl("AKI|CKD|ESKD|DIA|KT", x))})), ]
+
+num.FBI <- apply(pano.no.causal.AKI.HUS.2, 1, function(x){sum(grepl("FBI", x))})
+table(num.FBI)
+
+### calculate time from FBI to other kidney outcomes
+pano.no.causal.AKI.HUS.one.FBI <- pano.no.causal.AKI.HUS.2[which(num.FBI == 1), ]
+FBI1.date.col <- apply(pano.no.causal.AKI.HUS.one.FBI, 1, function(x){which(grepl("FBI", x)) + 14})
+CKD.date.col <- apply(pano.no.causal.AKI.HUS.one.FBI, 1, function(x){which(grepl("CKD", x)) + 14})
+ESKD.date.col <- apply(pano.no.causal.AKI.HUS.one.FBI, 1, function(x){which(grepl("ESKD", x)) + 14})
+DIA.date.col <- apply(pano.no.causal.AKI.HUS.one.FBI, 1, function(x){which(grepl("DIA", x)) + 14})
+KT.date.col <- apply(pano.no.causal.AKI.HUS.one.FBI, 1, function(x){which(grepl("KT", x)) + 14})
+AKI1.date.col <- apply(pano.no.causal.AKI.HUS.one.FBI, 1, function(x){which(grepl("AKI1", x)) + 14})
+AKI2.date.col <- apply(pano.no.causal.AKI.HUS.one.FBI, 1, function(x){which(grepl("AKI2", x)) + 14})
+AKI3.date.col <- apply(pano.no.causal.AKI.HUS.one.FBI, 1, function(x){which(grepl("AKI3", x)) + 14})
+num.AKI <- apply(pano.no.causal.AKI.HUS.one.FBI, 1, function(x){sum(grepl("AKI", x))})
+table(num.AKI)
+
+pano.no.causal.AKI.HUS.one.FBI$time_from_FBI_to_CKD <- NA
+pano.no.causal.AKI.HUS.one.FBI$time_from_FBI_to_ESKD <- NA
+pano.no.causal.AKI.HUS.one.FBI$time_from_FBI_to_DIA <- NA
+pano.no.causal.AKI.HUS.one.FBI$time_from_FBI_to_KT <- NA
+pano.no.causal.AKI.HUS.one.FBI$time_from_CKD_to_ESKD <- NA
+pano.no.causal.AKI.HUS.one.FBI$time_from_CKD_to_KT <- NA
+pano.no.causal.AKI.HUS.one.FBI$time_from_ESKD_to_KT <- NA
+pano.no.causal.AKI.HUS.one.FBI$time_from_FBI_to_AKI1 <- NA
+pano.no.causal.AKI.HUS.one.FBI$time_from_FBI_to_AKI2 <- NA
+pano.no.causal.AKI.HUS.one.FBI$time_from_FBI_to_AKI3 <- NA
+
+
+for(i in 1:nrow(pano.no.causal.AKI.HUS.one.FBI)){
+  pano.no.causal.AKI.HUS.one.FBI$time_from_FBI_to_CKD[i] <- ifelse(length(CKD.date.col[[i]]) == 0, NA, as.Date(pano.no.causal.AKI.HUS.one.FBI[i, CKD.date.col[[i]]]) - as.Date(pano.no.causal.AKI.HUS.one.FBI[i, FBI1.date.col[i]]))
+  pano.no.causal.AKI.HUS.one.FBI$time_from_FBI_to_ESKD[i] <- ifelse(length(ESKD.date.col[[i]]) == 0, NA, as.Date(pano.no.causal.AKI.HUS.one.FBI[i, ESKD.date.col[[i]]]) - as.Date(pano.no.causal.AKI.HUS.one.FBI[i, FBI1.date.col[i]]))
+  pano.no.causal.AKI.HUS.one.FBI$time_from_FBI_to_DIA[i] <- ifelse(length(DIA.date.col[[i]]) == 0, NA, as.Date(pano.no.causal.AKI.HUS.one.FBI[i, DIA.date.col[[i]]]) - as.Date(pano.no.causal.AKI.HUS.one.FBI[i, FBI1.date.col[i]]))
+  pano.no.causal.AKI.HUS.one.FBI$time_from_FBI_to_KT[i] <- ifelse(length(KT.date.col[[i]]) == 0, NA, as.Date(pano.no.causal.AKI.HUS.one.FBI[i, KT.date.col[[i]]]) - as.Date(pano.no.causal.AKI.HUS.one.FBI[i, FBI1.date.col[i]]))
+  pano.no.causal.AKI.HUS.one.FBI$time_from_FBI_to_AKI1[i] <- ifelse(length(AKI1.date.col[[i]]) == 0, NA, as.Date(pano.no.causal.AKI.HUS.one.FBI[i, AKI1.date.col[[i]]]) - as.Date(pano.no.causal.AKI.HUS.one.FBI[i, FBI1.date.col[[i]]]))
+  pano.no.causal.AKI.HUS.one.FBI$time_from_FBI_to_AKI2[i] <- ifelse(length(AKI2.date.col[[i]]) == 0, NA, as.Date(pano.no.causal.AKI.HUS.one.FBI[i, AKI2.date.col[[i]]]) - as.Date(pano.no.causal.AKI.HUS.one.FBI[i, FBI1.date.col[[i]]]))
+  pano.no.causal.AKI.HUS.one.FBI$time_from_FBI_to_AKI3[i] <- ifelse(length(AKI3.date.col[[i]]) == 0, NA, as.Date(pano.no.causal.AKI.HUS.one.FBI[i, AKI3.date.col[[i]]]) - as.Date(pano.no.causal.AKI.HUS.one.FBI[i, FBI1.date.col[[i]]]))
+}
+
+
+pano.no.causal.AKI.HUS.one.FBI$time_from_CKD_to_ESKD <- pano.no.causal.AKI.HUS.one.FBI$time_from_FBI_to_ESKD - pano.no.causal.AKI.HUS.one.FBI$time_from_FBI_to_CKD
+pano.no.causal.AKI.HUS.one.FBI$time_from_CKD_to_KT <- pano.no.causal.AKI.HUS.one.FBI$time_from_FBI_to_KT - pano.no.causal.AKI.HUS.one.FBI$time_from_FBI_to_CKD
+pano.no.causal.AKI.HUS.one.FBI$time_from_ESKD_to_KT <- pano.no.causal.AKI.HUS.one.FBI$time_from_FBI_to_KT - pano.no.causal.AKI.HUS.one.FBI$time_from_FBI_to_KT
+pano.no.causal.AKI.HUS.one.FBI$time_from_AKI1_to_CKD <- pano.no.causal.AKI.HUS.one.FBI$time_from_FBI_to_CKD - pano.no.causal.AKI.HUS.one.FBI$time_from_FBI_to_AKI1
+pano.no.causal.AKI.HUS.one.FBI$time_from_AKI2_to_CKD <- pano.no.causal.AKI.HUS.one.FBI$time_from_FBI_to_CKD - pano.no.causal.AKI.HUS.one.FBI$time_from_FBI_to_AKI2
+pano.no.causal.AKI.HUS.one.FBI$time_from_AKI3_to_CKD <- pano.no.causal.AKI.HUS.one.FBI$time_from_FBI_to_CKD - pano.no.causal.AKI.HUS.one.FBI$time_from_FBI_to_AKI3
+
+
+
+
+### who has CKD in the >= 90 days after FBI
+length(which(pano.no.causal.AKI.HUS.one.FBI$time_from_FBI_to_CKD >= 90)) ### 223 
+
+pano.causal.CKD <- pano.no.causal.AKI.HUS.one.FBI[which(pano.no.causal.AKI.HUS.one.FBI$time_from_FBI_to_CKD >= 90), ]
+### age at CKD
+pano.causal.CKD$age_at_CKD <- pano.causal.CKD$FBI1_age + pano.causal.CKD$time_from_FBI_to_CKD/365
+
+
+### of these, who has ESKD >= 1 day after CKD?
+length(which(pano.causal.CKD$time_from_CKD_to_ESKD >= 1))
+pano.causal.CKD.ESKD <- pano.causal.CKD[which(pano.causal.CKD$time_from_CKD_to_ESKD >= 1), ] ### 10
+### age at ESKD
+pano.causal.CKD.ESKD$age_at_ESKD <- pano.causal.CKD.ESKD$age_at_CKD + pano.causal.CKD.ESKD$time_from_CKD_to_ESKD/365
+
+
+
+### of these, who has KT >= 1 day after ESKD?
+length(which(pano.causal.CKD.ESKD$time_from_ESKD_to_KT >= 1))
+### none
+
+### who has KT after CKD?
+length(which(pano.causal.CKD$time_from_CKD_to_KT >= 1))
+pano.causal.CKD.KT <- pano.causal.CKD[which(pano.causal.CKD$time_from_CKD_to_KT >= 1), ] ### 0
+
+
+
+pano.no.causal.CKD <- pano.no.causal.AKI.HUS.one.FBI[-which(pano.no.causal.AKI.HUS.one.FBI$studyid %in% pano.causal.CKD$studyid), ]
+
+### who has ESKD directly after FBI
+pano.causal.ESKD <- pano.no.causal.CKD[which(pano.no.causal.CKD$time_from_FBI_to_ESKD >= 90), ] ### 26
+### age at ESKD
+pano.causal.ESKD$age_at_ESKD <- pano.causal.ESKD$FBI1_age + pano.causal.ESKD$time_from_FBI_to_ESKD/365
+
+### of these, who has KT >= 1 day after ESKD?
+length(which(pano.causal.ESKD$time_from_ESKD_to_KT >= 1)) ### 0
+
+### who has KT directly >= 90 days after FBI?
+pano.no.causal.CKD.ESKD <- pano.no.causal.CKD[-which(pano.no.causal.CKD$studyid %in% pano.causal.ESKD$studyid), ]
+
+pano.causal.KT <- pano.no.causal.CKD.ESKD[which(pano.no.causal.CKD.ESKD$time_from_FBI_to_KT >= 90), ] ### 8
+nrow(pano.causal.KT)
+### age at KT
+pano.causal.KT$age_at_KT <- pano.causal.KT$FBI1_age + pano.causal.KT$time_from_FBI_to_KT/365
+
+pano.no.causal.CKD.ESKD.KT <- pano.no.causal.CKD.ESKD[-which(pano.no.causal.CKD.ESKD$studyid %in% pano.causal.KT$studyid), ]
+length(which(pano.no.causal.CKD.ESKD.KT$time_from_FBI_to_DIA >= 1))
+
+
+### now, who has two FBI
+
+pano.no.causal.AKI.HUS.two.FBI <- pano.no.causal.AKI.HUS.2[which(num.FBI == 2), ]
+FBI1.date.col <- apply(pano.no.causal.AKI.HUS.two.FBI, 1, function(x){which(grepl("FBI1", x)) + 14})
+CKD.date.col <- apply(pano.no.causal.AKI.HUS.two.FBI, 1, function(x){which(grepl("CKD", x)) + 14})
+ESKD.date.col <- apply(pano.no.causal.AKI.HUS.two.FBI, 1, function(x){which(grepl("ESKD", x)) + 14})
+DIA.date.col <- apply(pano.no.causal.AKI.HUS.two.FBI, 1, function(x){which(grepl("DIA", x)) + 14})
+KT.date.col <- apply(pano.no.causal.AKI.HUS.two.FBI, 1, function(x){which(grepl("KT", x)) + 14})
+AKI1.date.col <- apply(pano.no.causal.AKI.HUS.two.FBI, 1, function(x){which(grepl("AKI1", x)) + 14})
+AKI2.date.col <- apply(pano.no.causal.AKI.HUS.two.FBI, 1, function(x){which(grepl("AKI2", x)) + 14})
+num.AKI <- apply(pano.no.causal.AKI.HUS.two.FBI, 1, function(x){sum(grepl("AKI", x))})
+table(num.AKI)
+
+
+pano.no.causal.AKI.HUS.two.FBI$time_from_FBI_to_CKD <- NA
+pano.no.causal.AKI.HUS.two.FBI$time_from_FBI_to_ESKD <- NA
+pano.no.causal.AKI.HUS.two.FBI$time_from_FBI_to_DIA <- NA
+pano.no.causal.AKI.HUS.two.FBI$time_from_FBI_to_KT <- NA
+pano.no.causal.AKI.HUS.two.FBI$time_from_CKD_to_ESKD <- NA
+pano.no.causal.AKI.HUS.two.FBI$time_from_CKD_to_KT <- NA
+pano.no.causal.AKI.HUS.two.FBI$time_from_ESKD_to_KT <- NA
+pano.no.causal.AKI.HUS.two.FBI$time_from_FBI_to_AKI1 <- NA
+pano.no.causal.AKI.HUS.two.FBI$time_from_FBI_to_AKI2 <- NA
+pano.no.causal.AKI.HUS.two.FBI$time_from_FBI_to_AKI3 <- NA
+
+for(i in 1:nrow(pano.no.causal.AKI.HUS.two.FBI)){
+  pano.no.causal.AKI.HUS.two.FBI$time_from_FBI_to_CKD[i] <- ifelse(length(CKD.date.col[[i]]) == 0, NA, as.Date(pano.no.causal.AKI.HUS.two.FBI[i, CKD.date.col[[i]]]) - as.Date(pano.no.causal.AKI.HUS.two.FBI[i, FBI1.date.col[i]]))
+  pano.no.causal.AKI.HUS.two.FBI$time_from_FBI_to_ESKD[i] <- ifelse(length(ESKD.date.col[[i]]) == 0, NA, as.Date(pano.no.causal.AKI.HUS.two.FBI[i, ESKD.date.col[[i]]]) - as.Date(pano.no.causal.AKI.HUS.two.FBI[i, FBI1.date.col[i]]))
+  pano.no.causal.AKI.HUS.two.FBI$time_from_FBI_to_DIA[i] <- ifelse(length(DIA.date.col[[i]]) == 0, NA, as.Date(pano.no.causal.AKI.HUS.two.FBI[i, DIA.date.col[[i]]]) - as.Date(pano.no.causal.AKI.HUS.two.FBI[i, FBI1.date.col[i]]))
+  pano.no.causal.AKI.HUS.two.FBI$time_from_FBI_to_KT[i] <- ifelse(length(KT.date.col[[i]]) == 0, NA, as.Date(pano.no.causal.AKI.HUS.two.FBI[i, KT.date.col[[i]]]) - as.Date(pano.no.causal.AKI.HUS.two.FBI[i, FBI1.date.col[i]]))
+  pano.no.causal.AKI.HUS.two.FBI$time_from_FBI_to_AKI1[i] <- ifelse(length(AKI1.date.col[[i]]) == 0, NA, as.Date(pano.no.causal.AKI.HUS.two.FBI[i, AKI1.date.col[[i]]]) - as.Date(pano.no.causal.AKI.HUS.two.FBI[i, FBI1.date.col[i]]))
+  pano.no.causal.AKI.HUS.two.FBI$time_from_FBI_to_AKI2[i] <- ifelse(length(AKI2.date.col[[i]]) == 0, NA, as.Date(pano.no.causal.AKI.HUS.two.FBI[i, AKI2.date.col[[i]]]) - as.Date(pano.no.causal.AKI.HUS.two.FBI[i, FBI1.date.col[i]]))
+}
+
+
+pano.no.causal.AKI.HUS.two.FBI$time_from_CKD_to_ESKD <- pano.no.causal.AKI.HUS.two.FBI$time_from_FBI_to_ESKD - pano.no.causal.AKI.HUS.two.FBI$time_from_FBI_to_CKD
+pano.no.causal.AKI.HUS.two.FBI$time_from_CKD_to_KT <- pano.no.causal.AKI.HUS.two.FBI$time_from_FBI_to_KT - pano.no.causal.AKI.HUS.two.FBI$time_from_FBI_to_CKD
+pano.no.causal.AKI.HUS.two.FBI$time_from_ESKD_to_KT <- pano.no.causal.AKI.HUS.two.FBI$time_from_FBI_to_KT - pano.no.causal.AKI.HUS.two.FBI$time_from_FBI_to_ESKD
+pano.no.causal.AKI.HUS.two.FBI$time_from_AKI1_to_CKD <- pano.no.causal.AKI.HUS.two.FBI$time_from_FBI_to_CKD - pano.no.causal.AKI.HUS.two.FBI$time_from_FBI_to_AKI1
+pano.no.causal.AKI.HUS.two.FBI$time_from_AKI2_to_CKD <- pano.no.causal.AKI.HUS.two.FBI$time_from_FBI_to_CKD - pano.no.causal.AKI.HUS.two.FBI$time_from_FBI_to_AKI2
+pano.no.causal.AKI.HUS.two.FBI$time_from_AKI3_to_CKD <- pano.no.causal.AKI.HUS.two.FBI$time_from_FBI_to_CKD - pano.no.causal.AKI.HUS.two.FBI$time_from_FBI_to_AKI3
+
+
+### who has CKD >= 90 days after first FBI
+length(which(pano.no.causal.AKI.HUS.two.FBI$time_from_FBI_to_CKD >= 90)) ## 10
+pano.causal.CKD.2 <- pano.no.causal.AKI.HUS.two.FBI[which(pano.no.causal.AKI.HUS.two.FBI$time_from_FBI_to_CKD >= 90), ]
+### age at CKD
+pano.causal.CKD.2$age_at_CKD <- pano.causal.CKD.2$FBI1_age + pano.causal.CKD.2$time_from_FBI_to_CKD/365
+
+## of these, who has ESKD >= 1 day after?
+length(which(pano.causal.CKD.2$time_from_CKD_to_ESKD >= 1)) ### 1
+
+## of these, who has KT >= 1 day after?
+length(which(pano.causal.CKD.2$time_from_CKD_to_KT >= 1)) ### 0
+
+### who has ESKD >= 90 days after 1st FBI, without CKD >= 90 days after FBI
+pano.no.causal.CKD.2 <- pano.no.causal.AKI.HUS.two.FBI[-which(pano.no.causal.AKI.HUS.two.FBI$studyid %in% pano.causal.CKD.2$studyid), ]
+length(which(pano.no.causal.CKD.2$time_from_FBI_to_ESKD >= 90)) ### 3
+pano.causal.ESKD.2 <- pano.no.causal.CKD.2[which(pano.no.causal.CKD.2$time_from_FBI_to_ESKD >= 90), ]
+### age at ESKD
+pano.causal.ESKD.2$age_at_ESKD <- pano.causal.ESKD.2$FBI1_age + pano.causal.ESKD.2$time_from_FBI_to_ESKD/365
+### of these, who has KT >= 1 day afer ESKD
+length(which(pano.causal.ESKD.2$time_from_ESKD_to_KT >= 1)) ### none
+
+pano.no.causal.CKD.ESKD.2 <- pano.no.causal.CKD.2[-which(pano.no.causal.CKD.2$studyid %in% pano.causal.ESKD.2$studyid), ]
+### who has KT >= 90 days after 1st FBI
+length(which(pano.no.causal.CKD.ESKD.2$time_from_FBI_to_KT >= 90)) ### none
+
+### who has DIA >= 1 day after 1st FBI
+length(which(pano.no.causal.CKD.ESKD.2$time_from_FBI_to_DIA >= 1)) ### none
+
+### 2nd FBI
+FBI2.date.col <- apply(pano.no.causal.CKD.ESKD.2, 1, function(x){which(grepl("FBI2", x)) + 14})
+CKD.date.col <- apply(pano.no.causal.CKD.ESKD.2, 1, function(x){which(grepl("CKD", x)) + 14})
+ESKD.date.col <- apply(pano.no.causal.CKD.ESKD.2, 1, function(x){which(grepl("ESKD", x)) + 14})
+DIA.date.col <- apply(pano.no.causal.CKD.ESKD.2, 1, function(x){which(grepl("DIA", x)) + 14})
+KT.date.col <- apply(pano.no.causal.CKD.ESKD.2, 1, function(x){which(grepl("KT", x)) + 14})
+
+
+for(i in 1:nrow(pano.no.causal.CKD.ESKD.2)){
+  pano.no.causal.CKD.ESKD.2$time_from_FBI2_to_CKD[i] <- ifelse(length(CKD.date.col[[i]]) == 0, NA, as.Date(pano.no.causal.CKD.ESKD.2[i, CKD.date.col[[i]]]) - as.Date(pano.no.causal.CKD.ESKD.2[i, FBI2.date.col[i]]))
+  pano.no.causal.CKD.ESKD.2$time_from_FBI2_to_ESKD[i] <- ifelse(length(ESKD.date.col[[i]]) == 0, NA, as.Date(pano.no.causal.CKD.ESKD.2[i, ESKD.date.col[[i]]]) - as.Date(pano.no.causal.CKD.ESKD.2[i, FBI2.date.col[i]]))
+  pano.no.causal.CKD.ESKD.2$time_from_FBI2_to_DIA[i] <- ifelse(length(DIA.date.col[[i]]) == 0, NA, as.Date(pano.no.causal.CKD.ESKD.2[i, DIA.date.col[[i]]]) - as.Date(pano.no.causal.CKD.ESKD.2[i, FBI2.date.col[i]]))
+  pano.no.causal.CKD.ESKD.2$time_from_FBI2_to_KT[i] <- ifelse(length(KT.date.col[[i]]) == 0, NA, as.Date(pano.no.causal.CKD.ESKD.2[i, KT.date.col[[i]]]) - as.Date(pano.no.causal.CKD.ESKD.2[i, FBI2.date.col[i]]))
+}
+
+### who has CKD >= 90 days after 2nd FBI
+length(which(pano.no.causal.CKD.ESKD.2$time_from_FBI2_to_CKD >= 90)) ### 0
+pano.no.causal.CKD.ESKD.2[which(pano.no.causal.CKD.ESKD.2$time_from_FBI2_to_CKD >= 90), ]
+
+### who has ESKD >= 90 days after 2nd FBI
+length(which(pano.no.causal.CKD.ESKD.2$time_from_FBI2_to_ESKD >= 90)) ### 0
+
+### who has KT >= 1 days after 2nd FBI
+length(which(pano.no.causal.CKD.ESKD.2$time_from_FBI2_to_KT >= 1))
+
+
+### people with CKD in the causal window
+CKD.causal <- rbind(pano.causal.CKD, pano.causal.CKD.2)
+nrow(CKD.causal)
+
+### median and range of time from FBI to CKD
+median(CKD.causal$time_from_FBI_to_CKD)
+range(CKD.causal$time_from_FBI_to_CKD)
+
+### median and range of age at CKD
+median(CKD.causal$age_at_CKD)
+range(CKD.causal$age_at_CKD)
+
+### percent male
+table(CKD.causal$sex)
+table(CKD.causal$sex)/(118 +115)
+
+
+#### of these 233, how many have ESKD before FBI/long term dialysis 
+length(which(CKD.causal$time_from_FBI_to_ESKD < 0))
+length(which(CKD.causal$time_from_FBI_to_DIA < 0 & abs(CKD.causal$time_from_FBI_to_DIA) < CKD.causal$time_on_dialysis))
+which(CKD.causal$time_from_FBI_to_ESKD < 0)
+which(CKD.causal$time_from_FBI_to_DIA < 0 & abs(CKD.causal$time_from_FBI_to_DIA) < CKD.causal$time_on_dialysis)
+
+CKD.causal$time_from_FBI_to_ESKD[which(CKD.causal$time_from_FBI_to_ESKD < 0)]
+CKD.causal$time_from_FBI_to_DIA[which(CKD.causal$time_from_FBI_to_ESKD < 0)]
+CKD.causal$time_on_dialysis[which(CKD.causal$time_from_FBI_to_ESKD < 0)]
+CKD.causal$time_from_FBI_to_DIA[which(CKD.causal$time_from_FBI_to_DIA < 0 & abs(CKD.causal$time_from_FBI_to_DIA) < CKD.causal$time_on_dialysis)]
+CKD.causal$time_on_dialysis[which(CKD.causal$time_from_FBI_to_DIA < 0 & abs(CKD.causal$time_from_FBI_to_DIA) < CKD.causal$time_on_dialysis)]
+
+
+CKD.causal.2 <- CKD.causal[- which(CKD.causal$time_from_FBI_to_ESKD < 0 | (CKD.causal$time_from_FBI_to_DIA < 0 & abs(CKD.causal$time_from_FBI_to_DIA) < CKD.causal$time_on_dialysis)), ]
+
+
+### how many have ESKD in the 0-89 days
+length(which(CKD.causal$time_from_FBI_to_ESKD >= 0 & CKD.causal$time_from_FBI_to_ESKD <= 89))
+### none
+
+
+### calculate stats for 227 people
+median(CKD.causal.2$time_from_FBI_to_CKD)
+range(CKD.causal.2$time_from_FBI_to_CKD)
+
+median(CKD.causal.2$age_at_CKD)
+range(CKD.causal.2$age_at_CKD)
+
+table(CKD.causal.2$sex)/nrow(CKD.causal.2)
+
+
+### people with ESKD >= 1 day later
+CKD.to.ESKD.causal <- CKD.causal[which(CKD.causal$time_from_CKD_to_ESKD >= 1), ]
+CKD.to.ESKD.causal$age_at_ESKD <- CKD.to.ESKD.causal$age_at_CKD + CKD.to.ESKD.causal$time_from_CKD_to_ESKD/365
+CKD.to.ESKD.causal$age_at_ESKD
+
+CKD.to.ESKD.causal.2 <- CKD.causal.2[which(CKD.causal.2$time_from_CKD_to_ESKD >= 1), ]
+CKD.to.ESKD.causal.2$age_at_ESKD <- CKD.to.ESKD.causal.2$age_at_CKD + CKD.to.ESKD.causal.2$time_from_CKD_to_ESKD/365
+CKD.to.ESKD.causal.2$age_at_ESKD
+
+### dialysis for these people
+CKD.to.ESKD.causal$time_from_FBI1_to_DIA
+CKD.to.ESKD.causal$time_on_dialysis
+
+CKD.to.ESKD.causal.2$time_from_FBI1_to_DIA
+CKD.to.ESKD.causal.2$time_on_dialysis
+
+### The 223 people without causal ESKD - look at dialysis
+CKD.causal.no.causal.ESKD <- CKD.causal[-which(CKD.causal$studyid %in% CKD.to.ESKD.causal$studyid), ]
+### who has dialysis on or before FBI
+CKD.causal.no.causal.ESKD$time_from_FBI1_to_DIA[which(CKD.causal.no.causal.ESKD$time_from_FBI1_to_DIA <= 0)]
+CKD.causal.no.causal.ESKD$time_on_dialysis[which(CKD.causal.no.causal.ESKD$time_from_FBI1_to_DIA <= 0)]
+### who had dialysis after FBI
+CKD.causal.no.causal.ESKD$time_from_FBI1_to_DIA[which(CKD.causal.no.causal.ESKD$time_from_FBI1_to_DIA > 0)]
+CKD.causal.no.causal.ESKD$time_on_dialysis[which(CKD.causal.no.causal.ESKD$time_from_FBI1_to_DIA >  0)]
+
+
+### median and range of time from CKD to ESKD
+median(CKD.to.ESKD.causal$time_from_CKD_to_ESKD)
+range(CKD.to.ESKD.causal$time_from_CKD_to_ESKD)
+
+### median and range of age at ESKD
+median(CKD.to.ESKD.causal$age_at_ESKD)
+range(CKD.to.ESKD.causal$age_at_ESKD)
+
+### percent male
+table(CKD.to.ESKD.causal$sex)
+
+
+### dialysis for these people
+CKD.to.ESKD.causal$time_from_FBI1_to_DIA
+CKD.to.ESKD.causal$time_on_dialysis
+
+
+
+### 
+### AKI for people with causal CKD 
+length(which(CKD.causal.2$time_from_AKI1_to_CKD > 0))
+length(which(CKD.causal.2$time_from_AKI1_to_CKD == 0))
+length(which(CKD.causal.2$time_from_AKI1_to_CKD >= 0))
+length(which(CKD.causal.2$time_from_AKI1_to_CKD < 0))
+length(which(CKD.causal.2$time_from_AKI1_to_CKD > 0 & CKD.causal.2$time_from_AKI2_to_CKD == 0))
+
+
+
+
+### how many of the 227 people had DIA
+
+length(which(!is.na(CKD.causal.2$time_from_FBI1_to_DIA)))
+CKD.causal.2.DIA <- CKD.causal.2[which(!is.na(CKD.causal.2$time_from_FBI1_to_DIA)), ]
+CKD.causal.2.DIA.after.FBI <- CKD.causal.2.DIA[which(CKD.causal.2.DIA$time_from_FBI1_to_DIA > 0), ]
+
+length(which(CKD.causal.2$time_from_FBI1_to_DIA < 0))
+CKD.causal.2$time_from_FBI1_to_DIA[which(CKD.causal.2$time_from_FBI1_to_DIA < 0)]
+CKD.causal.2$time_on_dialysis[which(CKD.causal.2$time_from_FBI1_to_DIA < 0)]
+
+
+CKD.causal.2$time_from_FBI1_to_DIA[which(CKD.causal.2$time_from_FBI1_to_DIA > 0)]
+length(CKD.causal.2$time_from_FBI1_to_DIA[which(CKD.causal.2$time_from_FBI1_to_DIA > 0)])
+
+length(which(CKD.causal.2$time_from_FBI1_to_DIA > 1000))
+length(which(CKD.causal.2$time_from_FBI1_to_DIA > 1000 & CKD.causal.2$time_on_dialysis <= 30))
+length(which(CKD.causal.2$time_from_FBI1_to_DIA > 1000 & CKD.causal.2$time_on_dialysis > 30))
+
+length(which(CKD.causal.2$time_from_FBI1_to_DIA >= 0 & CKD.causal.2$time_from_FBI1_to_DIA <= 1000))
+length(which(CKD.causal.2$time_from_FBI1_to_DIA >= 0 & CKD.causal.2$time_from_FBI1_to_DIA <= 1000 & CKD.causal.2$time_on_dialysis <= 30))
+length(which(CKD.causal.2$time_from_FBI1_to_DIA >= 0 & CKD.causal.2$time_from_FBI1_to_DIA <= 1000 & CKD.causal.2$time_on_dialysis > 30))
+
+which(CKD.causal.2$time_from_FBI1_to_DIA > 0 & CKD.causal.2$time_from_FBI1_to_DIA < 1000 & CKD.causal.2$time_on_dialysis > 30)
+CKD.causal.2$time_from_FBI1_to_DIA[which(CKD.causal.2$time_from_FBI1_to_DIA >= 0 & CKD.causal.2$time_from_FBI1_to_DIA <= 1000 & CKD.causal.2$time_on_dialysis > 30)]
+CKD.causal.2$time_from_FBI1_to_DIA[which(CKD.causal.2$time_from_FBI1_to_DIA >= 0 & CKD.causal.2$time_from_FBI1_to_DIA <= 1000)]
+
+
+
+
+num.FBI <- apply(CKD.causal.2, 1, function(x){sum(grepl("FBI", x))})
+table(num.FBI)
+
+
+### how many of 22 have AKI
+sum(apply(CKD.causal.2.DIA.after.FBI, 1, function(x){any(grepl("AKI",x))}))
+
+
+length(which(CKD.causal.2$time_from_FBI1_to_DIA > 0 & CKD.causal.2$time_from_FBI_to_AKI1 > 90 & (is.na(CKD.causal.2$time_from_FBI_to_AKI2) | CKD.causal.2$time_from_FBI_to_AKI2 > 90)))
+
+
+length(which(CKD.causal.2$time_from_FBI1_to_DIA > 0 & CKD.causal.2$time_from_FBI_to_AKI1 < -275))
+
+length(which(CKD.causal.2$time_from_FBI1_to_DIA > 0 & CKD.causal.2$time_from_FBI_to_AKI1 < 0))
+
+length(which(CKD.causal.2$time_from_FBI_to_AKI1 > 90 & (is.na(CKD.causal.2$time_from_FBI_to_AKI2) | CKD.causal.2$time_from_FBI_to_AKI2 > 90) | (is.na(CKD.causal.2$time_from_FBI_to_AKI3) | CKD.causal.2$time_from_FBI_to_AKI3 > 90)))
+
+length(which(CKD.causal.2$time_from_FBI_to_AKI1 > 90 & (is.na(CKD.causal.2$time_from_FBI_to_AKI2) | CKD.causal.2$time_from_FBI_to_AKI2 > 90)))
+
+length(which(CKD.causal.2$time_from_FBI_to_AKI1 > 90 & (is.na(CKD.causal.2$time_from_FBI_to_AKI2) | CKD.causal.2$time_from_FBI_to_AKI2 > 90)))
+length(which(CKD.causal.2$time_from_FBI_to_AKI1 < 0 & CKD.causal.2$time_from_FBI_to_AKI1 >= -275))
+length(which(CKD.causal.2$time_from_FBI_to_AKI2 < 0 & CKD.causal.2$time_from_FBI_to_AKI2 >= -275))
+length(which(CKD.causal.2$time_from_FBI_to_AKI1 < -275))
+length(which(CKD.causal.2$time_from_FBI_to_AKI2 < -275))
+length(which(CKD.causal.2$time_from_FBI_to_AKI1 < -275 & CKD.causal.2$time_from_FBI_to_AKI2 < -275))
+
+
+
+
+
+ind <- which(AKI.causal.no.HUS.CKD.causal$time_from_CKD_to_ESKD >= 1)
+ESKD.after.CKD.time.from.CKD.to.ESKD <- c(AKI.causal.no.HUS.CKD.causal$time_from_CKD_to_ESKD[ind], CKD.to.ESKD.causal.2$time_from_CKD_to_ESKD)
+ESKD.after.CKD.age.at.ESKD <- c(AKI.causal.no.HUS.CKD.causal$age_at_AKI[ind] + AKI.causal.no.HUS.CKD.causal$time_from_AKI_to_ESKD[ind]/365, CKD.to.ESKD.causal.2$age_at_ESKD)
+
+
+median(ESKD.after.CKD.time.from.CKD.to.ESKD)
+range(ESKD.after.CKD.time.from.CKD.to.ESKD)
+median(ESKD.after.CKD.age.at.ESKD)
+range(ESKD.after.CKD.age.at.ESKD)
+AKI.causal.no.HUS.CKD.causal$sex[ind]
+table(CKD.to.ESKD.causal.2$sex)
+AKI.causal.no.HUS.CKD.causal[which(AKI.causal.no.HUS.CKD.causal$time_from_CKD_to_ESKD >= 1), ]
+
+
+
+
+
+
+### -------- people with ESKD and no CKD
+ESKD.causal <- rbind(pano.causal.ESKD, pano.causal.ESKD.2)
+nrow(ESKD.causal)
+
+### median time from FBI to ESKD
+median(ESKD.causal$time_from_FBI_to_ESKD)
+range(ESKD.causal$time_from_FBI_to_ESKD)
+
+### median age at ESKD
+median(ESKD.causal$age_at_ESKD)
+range(ESKD.causal$age_at_ESKD)
+
+### percent male
+table(ESKD.causal$sex)/29
+
+### double check that we are not counting anyone twice
+any(ESKD.causal$studyid %in% CKD.causal$studyid)
+
+
+### does anyone have CKD before/at FBI
+length(which(ESKD.causal$time_from_FBI_to_CKD < 0))
+### does anyone have CKD in the 0-89 days after FBI
+length(which(ESKD.causal$time_from_FBI_to_CKD >= 0 & ESKD.causal$time_from_FBI_to_CKD <= 89)) ### no
+
+
+### who had CKD before and dialysis before
+length(which(ESKD.causal$time_from_FBI_to_CKD < 0 & ESKD.causal$time_from_FBI1_to_DIA < 0 & (abs(ESKD.causal$time_from_FBI1_to_DIA) < ESKD.causal$time_on_dialysis)))
+
+
+### who else had long term dialysis
+length(which((is.na(ESKD.causal$time_from_FBI_to_CKD) | ESKD.causal$time_from_FBI_to_CKD >= 0 ) & ESKD.causal$time_from_FBI1_to_DIA < 0 & (abs(ESKD.causal$time_from_FBI1_to_DIA) < ESKD.causal$time_on_dialysis)))
+
+
+
+
+ESKD.causal.no.chronic.kidney.issues <- ESKD.causal[-which(ESKD.causal$time_from_FBI_to_CKD < 0 |( ESKD.causal$time_from_FBI1_to_DIA < 0 & (abs(ESKD.causal$time_from_FBI1_to_DIA) < ESKD.causal$time_on_dialysis))), ]
+
+ESKD.causal.no.chronic.kidney.issues$time_from_FBI_to_CKD
+ESKD.causal.no.chronic.kidney.issues$time_from_FBI_to_DIA
+ESKD.causal.no.chronic.kidney.issues$time_on_dialysis
+
+
+
+ESKD.causal$time_from_FBI1_to_DIA[which(ESKD.causal$time_from_FBI1_to_DIA < 0)]
+ESKD.causal$time_from_FBI2_to_DIA[which(ESKD.causal$time_from_FBI1_to_DIA <= 0)]
+ESKD.causal$time_on_dialysis[which(ESKD.causal$time_from_FBI1_to_DIA <= 0)]
+
+
+ESKD.causal$time_from_FBI1_to_DIA[which(ESKD.causal$time_from_FBI1_to_DIA > 0)]
+ESKD.causal$time_on_dialysis[which(ESKD.causal$time_from_FBI1_to_DIA > 0)]
+
+
+length(which(ESKD.causal$time_from_FBI1_to_DIA > 0))
+length(which(ESKD.causal$time_from_FBI1_to_DIA <= 0))
+length(which(!is.na(ESKD.causal$time_from_FBI1_to_DIA)))
+
+
+length(which(ESKD.causal$time_from_FBI_to_CKD < 0 |(ESKD.causal$time_from_FBI1_to_DIA <= 0 & abs(ESKD.causal$time_from_FBI1_to_DIA) < ESKD.causal$time_on_dialysis)))
+ESKD.causal$time_from_FBI1_to_DIA[-which(ESKD.causal$time_from_FBI_to_CKD < 0 |(ESKD.causal$time_from_FBI1_to_DIA <= 0 & abs(ESKD.causal$time_from_FBI1_to_DIA) < ESKD.causal$time_on_dialysis))]
+ESKD.causal$time_on_dialysis[-which(ESKD.causal$time_from_FBI_to_CKD < 0 |(ESKD.causal$time_from_FBI1_to_DIA <= 0 & abs(ESKD.causal$time_from_FBI1_to_DIA) < ESKD.causal$time_on_dialysis))]
+ESKD.causal$time_from_FBI_to_AKI1[-which(ESKD.causal$time_from_FBI_to_CKD < 0 |(ESKD.causal$time_from_FBI1_to_DIA <= 0 & abs(ESKD.causal$time_from_FBI1_to_DIA) < ESKD.causal$time_on_dialysis))]
+ESKD.causal$time_from_AKI1_to_ESKD <- ESKD.causal$time_from_FBI_to_ESKD - ESKD.causal$time_from_FBI_to_AKI1
+ESKD.causal$time_from_AKI1_to_ESKD[-which(ESKD.causal$time_from_FBI_to_CKD < 0 |(ESKD.causal$time_from_FBI1_to_DIA <= 0 & abs(ESKD.causal$time_from_FBI1_to_DIA) < ESKD.causal$time_on_dialysis))]
+
+ESKD.causal$time_from_FBI_to_AKI1[-which(ESKD.causal$time_from_FBI_to_CKD < 0 |(ESKD.causal$time_from_FBI1_to_DIA <= 0 & abs(ESKD.causal$time_from_FBI1_to_DIA) < ESKD.causal$time_on_dialysis))]
+### CKD for these people
+
+ESKD.causal$time_from_FBI_to_CKD
+
+
+### 19 had CKD before FBI
+
+length(which(apply(ESKD.causal, 1, function(x){any(grepl("CKD", x))})))
+length(which(ESKD.causal$time_from_FBI_to_CKD < 0))
+length(which(ESKD.causal$time_from_FBI_to_CKD > 0))
+
+### who had AKI
+length(which(apply(ESKD.causal, 1, function(x){any(grepl("AKI", x))})))
+
+ESKD.causal.with.AKI <- ESKD.causal[which(apply(ESKD.causal, 1, function(x){any(grepl("AKI", x))})), ]
+
+ESKD.causal.with.AKI.two.FBI <- ESKD.causal.with.AKI[which(apply(ESKD.causal.with.AKI, 1, function(x){any(grepl("FBI2", x))})),]
+ESKD.causal.with.AKI.two.FBI
+
+
+
+### people with one FBI
+ESKD.causal.with.AKI.one.FBI <- ESKD.causal.with.AKI[-which(ESKD.causal.with.AKI$studyid %in% ESKD.causal.with.AKI.two.FBI$studyid), ]
+
+AKI1.date.col <- apply(ESKD.causal.with.AKI.one.FBI, 1, function(x){which(grepl("AKI1", x)) + 14})
+AKI2.date.col <- apply(ESKD.causal.with.AKI.one.FBI, 1, function(x){which(grepl("AKI2", x)) + 14})
+FBI.date.col <- apply(ESKD.causal.with.AKI.one.FBI, 1, function(x){which(grepl("FBI", x)) + 14})
+
+ESKD.causal.with.AKI.one.FBI$time_from_FBI_to_AKI1 <- NA
+ESKD.causal.with.AKI.one.FBI$time_from_FBI_to_AKI2 <- NA
+
+for(i in 1:nrow(ESKD.causal.with.AKI.one.FBI)){
+  ESKD.causal.with.AKI.one.FBI$time_from_FBI_to_AKI1[i] <- as.Date(ESKD.causal.with.AKI.one.FBI[i, AKI1.date.col[i]]) - as.Date(ESKD.causal.with.AKI.one.FBI[i, FBI.date.col[i]])
+  ESKD.causal.with.AKI.one.FBI$time_from_FBI_to_AKI2[i] <- ifelse(length(AKI2.date.col[[i]]) == 0, NA,  as.Date(ESKD.causal.with.AKI.one.FBI[i, AKI2.date.col[[i]]]) - as.Date(ESKD.causal.with.AKI.one.FBI[i, FBI.date.col[i]]))
+}
+
+length(which(ESKD.causal.with.AKI.one.FBI$time_from_FBI_to_AKI1 > 90 & (is.na(ESKD.causal.with.AKI.one.FBI$time_from_FBI_to_AKI2) | ESKD.causal.with.AKI.one.FBI$time_from_FBI_to_AKI2 > 90)))
+length(which(ESKD.causal.with.AKI.one.FBI$time_from_FBI_to_AKI1 < 0 & (is.na(ESKD.causal.with.AKI.one.FBI$time_from_FBI_to_AKI2) | ESKD.causal.with.AKI.one.FBI$time_from_FBI_to_AKI2 < 0)))
+
+test1 <- ESKD.causal.with.AKI.one.FBI[which(ESKD.causal.with.AKI.one.FBI$time_from_FBI_to_AKI1 > 90 & (is.na(ESKD.causal.with.AKI.one.FBI$time_from_FBI_to_AKI2) | ESKD.causal.with.AKI.one.FBI$time_from_FBI_to_AKI2 > 90)), ]
+test2 <- ESKD.causal.with.AKI.one.FBI[which(ESKD.causal.with.AKI.one.FBI$time_from_FBI_to_AKI1 < 0 & (is.na(ESKD.causal.with.AKI.one.FBI$time_from_FBI_to_AKI2) | ESKD.causal.with.AKI.one.FBI$time_from_FBI_to_AKI2 < 0)), ]
+test3 <- ESKD.causal.with.AKI.one.FBI[-which(ESKD.causal.with.AKI.one.FBI$studyid %in% c(test1$studyid, test2$studyid)), ]
+test2
+
+test3
+
+
+
+### people with causal KT
+
+KT.causal <- pano.causal.KT
+nrow(KT.causal)
+
+### median time to KT
+median(KT.causal$time_from_FBI_to_KT)
+range(KT.causal$time_from_FBI_to_KT)
+
+# median age at KT
+median(KT.causal$age_at_KT)
+range(KT.causal$age_at_KT)
+
+table(KT.causal$sex)
+
+### does anyone have ESKD
+KT.causal$time_from_FBI_to_ESKD
+### does anyone have CKD
+KT.causal$time_from_FBI_to_CKD
+
+### dialysis for these people
+KT.causal$time_from_FBI1_to_DIA
+KT.causal$time_on_dialysis
+
+
+KT.causal$time_from_FBI_to_AKI1
+KT.causal$time_from_FBI_to_AKI2
+
+
+
+KT.causal 
+
+KT.causal
+
+
+### CKD for these people
+KT.causal$time_from_FBI_to_CKD
+
+
+
+####------------ 644 LEFTOVER PEOPLE -----------------#### 
+
+### find all the leftover people 
+leftover.people <- pano.with.kidney.outcomes[-which(pano.with.kidney.outcomes$studyid %in% c(AKI.causal.no.HUS$studyid, pano.with.HUS.causal$studyid, pano.with.HUS.STEC$studyid, CKD.causal$studyid, ESKD.causal$studyid, KT.causal$studyid)), ]
+
+
+
+
+num.FBI <- apply(leftover.people, 1, function(x){sum(grepl("FBI", x))})
+table(num.FBI)
+
+
+### who only has CKD
+CKD.only <- leftover.people[which(apply(leftover.people, 1, function(x){any(grepl("CKD", x)) & !any(grepl("AKI|HUS|ESKD|DIA|KT", x))})), ]
+
+### when does CKD occur?
+CKD.date.col <- apply(CKD.only, 1, function(x){which(grepl("CKD", x)) + 14})
+num.FBI <- apply(CKD.only, 1, function(x){sum(grepl("FBI", x))})
+table(num.FBI)
+
+CKD.only[which(num.FBI == 2), ] 
+
+CKD.only.one.FBI <- CKD.only[which(num.FBI == 1), ]
+CKD.date.col <- apply(CKD.only.one.FBI, 1, function(x){which(grepl("CKD", x)) + 14})
+FBI.date.col <- apply(CKD.only.one.FBI, 1, function(x){which(grepl("FBI", x)) + 14})
+CKD.only.one.FBI$time_from_FBI_to_CKD <- NA
+
+for(i in 1:nrow(CKD.only.one.FBI)){
+  CKD.only.one.FBI$time_from_FBI_to_CKD[i] <- as.Date(CKD.only.one.FBI[i, CKD.date.col[i]]) - as.Date(CKD.only.one.FBI[i, FBI.date.col[i]])
+}
+
+length(which(CKD.only.one.FBI$time_from_FBI_to_CKD < 0))
+length(which(CKD.only.one.FBI$time_from_FBI_to_CKD >= 0 & CKD.only.one.FBI$time_from_FBI_to_CKD <= 89))
+76 + 26 + 1
+
+### 76 people with CKD before
+### 27 people with CKD in the 0-89 days after
+
+### who has ESKD
+### 24 people had ESKD with or without CKD
+ESKD <- leftover.people[which(apply(leftover.people, 1, function(x){any(grepl("ESKD", x))})), ]
+length(which(apply(ESKD, 1, function(x){any(grepl("CKD", x))})))
+### 16 have CKD
+length(which(apply(ESKD, 1, function(x){any(grepl("AKI", x))})))
+ESKD[which(apply(ESKD, 1, function(x){any(grepl("AKI", x))})), ]
+### 10 have AKI
+
+### who has dialysis
+length(which(apply(ESKD, 1, function(x){any(grepl("DIA", x))})))
+ESKD$time_from_FBI1_to_DIA
+ESKD$time_from_FBI2_to_DIA
+ESKD$time_on_dialysis
+
+length(which(ESKD$time_from_FBI1_to_DIA < 0))
+ESKD$time_from_FBI1_to_DIA[which(ESKD$time_from_FBI1_to_DIA < 0)]
+ESKD$time_on_dialysis[which(ESKD$time_from_FBI1_to_DIA < 0)]
+
+length(which(ESKD$time_from_FBI1_to_DIA < 0 & ESKD$time_on_dialysis > abs(ESKD$time_from_FBI1_to_DIA)))
+
+num.FBI <- apply(ESKD, 1, function(x){sum(grepl("FBI", x))})
+table(num.FBI)
+
+ESKD[which(num.FBI == 2), ] 
+ESKD[which(apply(ESKD, 1, function(x){any(grepl("AKI", x))})), ]
+
+
+
+ESKD.one.FBI <- ESKD[which(num.FBI == 1), ]
+
+ESKD.date.col <- apply(ESKD.one.FBI, 1, function(x){which(grepl("ESKD", x)) + 14})
+CKD.date.col <- apply(ESKD.one.FBI, 1, function(x){which(grepl("CKD", x)) + 14})
+FBI.date.col <- apply(ESKD.one.FBI, 1, function(x){which(grepl("FBI", x)) + 14})
+ESKD.one.FBI$time_from_FBI_to_ESKD <- NA
+ESKD.one.FBI$time_from_FBI_to_CKD <- NA
+
+for(i in 1:nrow(ESKD.one.FBI)){
+  ESKD.one.FBI$time_from_FBI_to_CKD[i] <- ifelse(length(CKD.date.col[[i]]) == 0, NA, as.Date(ESKD.one.FBI[i, CKD.date.col[[i]]]) - as.Date(ESKD.one.FBI[i, FBI.date.col[i]]))
+  ESKD.one.FBI$time_from_FBI_to_ESKD[i] <- as.Date(ESKD.one.FBI[i, ESKD.date.col[i]]) - as.Date(ESKD.one.FBI[i, FBI.date.col[i]])
+}
+
+length(which(ESKD.one.FBI$time_from_FBI_to_ESKD < 0 ))
+length(which(ESKD.one.FBI$time_from_FBI_to_ESKD >= 0 & ESKD.one.FBI$time_from_FBI_to_ESKD <= 90))
+
+
+length(which(ESKD.one.FBI$time_from_FBI_to_CKD < 0))
+length(which(ESKD.one.FBI$time_from_FBI_to_CKD >= 0 & ESKD.one.FBI$time_from_FBI_to_CKD <= 90))
+
+
+
+
+### people with dialysis only
+length(which(apply(leftover.people, 1, function(x){any(grepl("DIA", x)) & !any(grepl("AKI|HUS|ESKD|CKD|KT", x))})))
+DIA.only <- leftover.people[which(apply(leftover.people, 1, function(x){any(grepl("DIA", x)) & !any(grepl("AKI|HUS|ESKD|CKD|KT", x))})), ]
+
+
+length(which(DIA.only$time_from_FBI1_to_DIA <= 0))
+DIA.only$time_from_FBI1_to_DIA[which(DIA.only$time_from_FBI1_to_DIA <= 0)]
+length(which(DIA.only$time_from_FBI1_to_DIA <= -150))
+DIA.only$time_on_dialysis[which(DIA.only$time_from_FBI1_to_DIA <= 0)]
+
+median(DIA.only$time_from_FBI1_to_DIA[which(DIA.only$time_from_FBI1_to_DIA <= 0)])
+range(DIA.only$time_from_FBI1_to_DIA[which(DIA.only$time_from_FBI1_to_DIA <= 0)])
+median(DIA.only$time_on_dialysis[which(DIA.only$time_from_FBI1_to_DIA <= 0)])
+range(DIA.only$time_on_dialysis[which(DIA.only$time_from_FBI1_to_DIA <= 0)])
+
+length(which(DIA.only$time_from_FBI1_to_DIA >0))
+DIA.only$time_from_FBI1_to_DIA[which(DIA.only$time_from_FBI1_to_DIA >0)]
+DIA.only$time_on_dialysis[which(DIA.only$time_from_FBI1_to_DIA >0)]
+range(DIA.only$time_from_FBI1_to_DIA[which(DIA.only$time_from_FBI1_to_DIA >0)])
+length(which(DIA.only$time_from_FBI1_to_DIA > 474))
+length(which(DIA.only$time_from_FBI1_to_DIA > 150 & DIA.only$time_from_FBI1_to_DIA < 500))
+DIA.only$time_on_dialysis[which(DIA.only$time_from_FBI1_to_DIA >0)]
+DIA.only$time_on_dialysis[which(DIA.only$time_from_FBI1_to_DIA > 0 & DIA.only$time_from_FBI1_to_DIA < 40)]
+DIA.only$time_on_dialysis[which(DIA.only$time_from_FBI1_to_DIA > 100 & DIA.only$time_from_FBI1_to_DIA < 400)]
+DIA.only$time_on_dialysis[which(DIA.only$time_from_FBI1_to_DIA > 400)]
+
+length(which(DIA.only$time_on_dialysis[which(DIA.only$time_from_FBI1_to_DIA > 400)] < 30))
+DIA.only$time_on_dialysis[(which(DIA.only$time_on_dialysis[which(DIA.only$time_from_FBI1_to_DIA > 400)] < 30))]
+
+### find "leftover" people who do not have CKD only, DIA only, or ESKD
+leftover.people.2 <- leftover.people[-which(leftover.people$studyid %in% c(DIA.only$studyid, CKD.only$studyid, ESKD$studyid)), ]
+
+
+### of these, who had a kidney transplant?
+KT.no.ESKD <- leftover.people.2[which(apply(leftover.people.2, 1, function(x){any(grepl("KT", x))})), ]
+## who has AKI
+length(which(apply(KT.no.ESKD, 1, function(x){any(grepl("AKI", x))})))
+num.AKI <- apply(KT.no.ESKD, 1, function(x){sum(grepl("AKI",x))})
+table(num.AKI)
+
+KT.no.ESKD[which(apply(KT.no.ESKD, 1, function(x){any(grepl("AKI", x))})), ]
+
+### who has CKD
+length(which(apply(KT.no.ESKD, 1, function(x){any(grepl("CKD", x))})))
+
+### who has dialysis 
+length(which(apply(KT.no.ESKD, 1, function(x){any(grepl("DIA", x))})))
+
+
+num.FBI <- apply(KT.no.ESKD, 1, function(x){sum(grepl("FBI",x))})
+table(num.FBI)
+### all have only one FBI
+KT.date.col <- apply(KT.no.ESKD, 1, function(x){which(grepl("KT",x)) + 14})
+CKD.date.col <- apply(KT.no.ESKD, 1, function(x){which(grepl("CKD",x)) + 14})
+DIA.date.col <- apply(KT.no.ESKD, 1, function(x){which(grepl("DIA",x)) + 14})
+FBI.date.col <- apply(KT.no.ESKD, 1, function(x){which(grepl("FBI",x)) + 14})
+KT.no.ESKD$time_from_FBI_to_KT <- NA
+
+for(i in 1:nrow(KT.no.ESKD)){
+  KT.no.ESKD$time_from_FBI_to_KT[i] <- as.Date(KT.no.ESKD[i, KT.date.col[i]]) - as.Date(KT.no.ESKD[i, FBI.date.col[i]])
+  KT.no.ESKD$time_from_FBI_to_CKD[i] <- ifelse(length(CKD.date.col[[i]]) == 0, NA, as.Date(KT.no.ESKD[i, CKD.date.col[[i]]]) - as.Date(KT.no.ESKD[i, FBI.date.col[i]]))
+  KT.no.ESKD$time_from_FBI_to_DIA[i] <- ifelse(length(DIA.date.col[[i]]) == 0, NA, as.Date(KT.no.ESKD[i, DIA.date.col[[i]]]) - as.Date(KT.no.ESKD[i, FBI.date.col[i]]))
+}
+
+
+length(which(KT.no.ESKD$time_from_FBI_to_KT < 0))
+length(which(KT.no.ESKD$time_from_FBI_to_KT >= 0 & KT.no.ESKD$time_from_FBI_to_KT <= 89))
+length(which(KT.no.ESKD$time_from_FBI_to_CKD < 0))
+length(which(KT.no.ESKD$time_from_FBI_to_DIA < 0))
+
+KT.no.ESKD$time_from_FBI1_to_DIA
+KT.no.ESKD$time_on_dialysis
+
+
+644 - nrow(CKD.only) - nrow(ESKD) - nrow(DIA.only) - nrow(KT.no.ESKD)
+
+
+### AKI only
+length(which(apply(leftover.people, 1, function(x){any(grepl("AKI", x)) & !any(grepl("HUS|CKD|ESKD|DIA|KT", x))})))
+AKI.only <- leftover.people[which(apply(leftover.people, 1, function(x){any(grepl("AKI", x)) & !any(grepl("HUS|CKD|ESKD|DIA|KT", x))})), ]
+
+# num.AKI <- apply(AKI.only, 1, function(x){sum(grepl("AKI", x))})
+# table(num.AKI)
+# 
+# num.FBI <- apply(AKI.only, 1, function(x){sum(grepl("FBI", x))})
+# table(num.FBI)
+# 
+# AKI.only.one.FBI.one.AKI <- AKI.only[which(num.AKI == 1 & num.FBI == 1), ]
+# 
+# AKI.date.col <- apply(AKI.only.one.FBI.one.AKI, 1, function(x){which(grepl("AKI", x)) + 14})
+# FBI.date.col <- apply(AKI.only.one.FBI.one.AKI, 1, function(x){which(grepl("FBI", x)) + 14})
+# 
+# AKI.only.one.FBI.one.AKI$time_from_FBI_to_AKI <- NA
+# 
+# for(i in 1:nrow(AKI.only.one.FBI.one.AKI)){
+#   AKI.only.one.FBI.one.AKI$time_from_FBI_to_AKI[i] <- as.Date(AKI.only.one.FBI.one.AKI[i, AKI.date.col[i]]) - as.Date(AKI.only.one.FBI.one.AKI[i, FBI.date.col[i]])
+# }
+# 
+# length(which(AKI.only.one.FBI.one.AKI$time_from_FBI_to_AKI > 90)) 
+# length(which(AKI.only.one.FBI.one.AKI$time_from_FBI_to_AKI < -30))
+# length(which(AKI.only.one.FBI.one.AKI$time_from_FBI_to_AKI < -275)) 
+
+
+### leftover people
+leftover.people.3 <- leftover.people.2[-which(leftover.people.2$studyid %in% c(AKI.only$studyid, KT.no.ESKD$studyid)),]
+
+# 
+# length(which(apply(leftover.people.3, 1, function(x){any(grepl("AKI", x)) & any(grepl("CKD", x)) & !any(grepl("DIA|ESKD|KT|HUS", x))})))
+# length(which(apply(leftover.people.3, 1, function(x){any(grepl("AKI", x)) & any(grepl("CKD", x)) & any(grepl("DIA", x)) & !any(grepl("ESKD|KT|HUS", x))})))
+# length(which(apply(leftover.people.3, 1, function(x){any(grepl("AKI", x)) & any(grepl("DIA", x)) & !any(grepl("CKD|ESKD|KT|HUS", x))})))
+# length(which(apply(leftover.people.3, 1, function(x){any(grepl("AKI", x)) & any(grepl("DIA", x)) & !any(grepl("CKD|ESKD|KT|HUS", x))})))
+# length(which(apply(leftover.people.3, 1, function(x){any(grepl("CKD", x)) & !any(grepl("HUS", x))})))
+
+
+### of these, who has CKD?
+leftover.CKD <- leftover.people.3[which(apply(leftover.people.3, 1, function(x){any(grepl("CKD", x))})), ] 
+
+leftover.people.3[which(apply(leftover.people.3, 1, function(x){any(grepl("CKD", x)) & any(grepl("HUS", x))})), ]
+
+
+### how many FBI do these people have
+num.FBI <- apply(leftover.CKD, 1, function(x){sum(grepl("FBI", x))})
+table(num.FBI)
+
+
+leftover.CKD.two.FBI <- leftover.CKD[which(num.FBI == 2), ]
+leftover.CKD.two.FBI$time_from_FBI1_to_DIA
+leftover.CKD.two.FBI$time_from_FBI2_to_DIA
+leftover.CKD.two.FBI$time_on_dialysis
+leftover.CKD.two.FBI
+
+
+
+leftover.CKD.one.FBI <- leftover.CKD[which(num.FBI == 1), ]
+CKD.date.col <- apply(leftover.CKD.one.FBI, 1, function(x){which(grepl("CKD", x)) + 14})
+FBI.date.col <- apply(leftover.CKD.one.FBI, 1, function(x){which(grepl("FBI",x)) + 14})
+
+
+leftover.CKD.one.FBI$time_from_FBI_to_CKD <- NA
+for(i in 1:nrow(leftover.CKD.one.FBI)){
+  leftover.CKD.one.FBI$time_from_FBI_to_CKD[i] <- as.Date(leftover.CKD.one.FBI[i, CKD.date.col[i]]) - as.Date(leftover.CKD.one.FBI[i, FBI.date.col[i]])
+}
+
+num.AKI <- apply(leftover.CKD.one.FBI, 1, function(x){sum(grepl("AKI", x))})
+table(num.AKI)
+
+
+length(which(leftover.CKD.one.FBI$time_from_FBI_to_CKD < 0))
+length(which(leftover.CKD.one.FBI$time_from_FBI_to_CKD  >=0 & leftover.CKD.one.FBI$time_from_FBI_to_CKD <=89))
+
+
+
+leftover.CKD.one.FBI.AKI <- leftover.CKD.one.FBI[which(num.AKI >= 1), ]
+AKI1.date.col <- apply(leftover.CKD.one.FBI.AKI, 1, function(x){which(grepl("AKI1", x)) + 14})
+AKI2.date.col <- apply(leftover.CKD.one.FBI.AKI, 1, function(x){which(grepl("AKI2",x)) + 14})
+FBI.date.col <- apply(leftover.CKD.one.FBI.AKI, 1, function(x){which(grepl("FBI1", x)) + 14})
+leftover.CKD.one.FBI.AKI$time_from_FBI_to_AKI1 <- NA
+leftover.CKD.one.FBI.AKI$time_from_FBI_to_AKI2 <- NA
+for(i in 1:nrow(leftover.CKD.one.FBI.AKI)){
+  leftover.CKD.one.FBI.AKI$time_from_FBI_to_AKI1[i] <- as.Date(leftover.CKD.one.FBI.AKI[i, AKI1.date.col[i]]) - as.Date(leftover.CKD.one.FBI.AKI[i, FBI.date.col[i]])
+  leftover.CKD.one.FBI.AKI$time_from_FBI_to_AKI2[i] <- ifelse(length(AKI2.date.col[[i]]) == 0, NA, as.Date(leftover.CKD.one.FBI.AKI[i, AKI2.date.col[[i]]]) - as.Date(leftover.CKD.one.FBI.AKI[i, FBI.date.col[i]]))
+}
+
+leftover.CKD.one.FBI.AKI$time_from_FBI_to_AKI1
+leftover.CKD.one.FBI.AKI$time_from_FBI_to_AKI2
+
+length(which(leftover.CKD.one.FBI.AKI$time_from_FBI_to_AKI1 >= -275 & leftover.CKD.one.FBI.AKI$time_from_FBI_to_AKI1 <= 0 ))
+
+leftover.CKD.one.FBI.AKI$time_from_FBI_to_AKI1[which(!is.na(leftover.CKD.one.FBI.AKI$time_from_FBI_to_AKI2))]
+leftover.CKD.one.FBI.AKI$time_from_FBI_to_AKI2[which(!is.na(leftover.CKD.one.FBI.AKI$time_from_FBI_to_AKI2))]
+
+
+
+length(which(leftover.CKD.one.FBI.AKI$time_from_FBI_to_AKI1 > 90 & leftover.CKD.one.FBI.AKI$time_from_FBI_to_AKI2 > 90))
+
+
+
+leftover.CKD.one.FBI.AKI$time_from_FBI1_to_DIA[which(!is.na(leftover.CKD.one.FBI.AKI$time_from_FBI1_to_DIA))]
+leftover.CKD.one.FBI.AKI$time_on_dialysis[which(!is.na(leftover.CKD.one.FBI.AKI$time_from_FBI1_to_DIA))]
+
+nrow(leftover.CKD.one.FBI.AKI)
+#nrow(leftover.CKD.one.FBI.DIA)
+
+leftover.CKD$time_from_FBI1_to_DIA[which(!is.na(leftover.CKD$time_from_FBI1_to_DIA))]
+leftover.CKD$time_on_dialysis[which(!is.na(leftover.CKD$time_from_FBI1_to_DIA))]
+
+which(leftover.CKD$time_from_FBI1_to_DIA < 0 & abs(leftover.CKD$time_from_FBI1_to_DIA) < leftover.CKD$time_on_dialysis)
+leftover.CKD$time_from_FBI1_to_DIA[which(leftover.CKD$time_from_FBI1_to_DIA < 0 & abs(leftover.CKD$time_from_FBI1_to_DIA) < leftover.CKD$time_on_dialysis)]
+leftover.CKD$time_on_dialysis[which(leftover.CKD$time_from_FBI1_to_DIA < 0 & abs(leftover.CKD$time_from_FBI1_to_DIA) < leftover.CKD$time_on_dialysis)]
+
+
+
+### who didn't have CKD
+leftover.no.CKD <- leftover.people.3[-which(apply(leftover.people.3, 1, function(x){any(grepl("CKD", x)) & !any(grepl("HUS", x))})), ]
+
+### remove people with HUS
+leftover.no.CKD <- leftover.no.CKD[-which(apply(leftover.no.CKD, 1, function(x){any(grepl("HUS",x))})), ]
+
+leftover.no.CKD$time_from_FBI2_to_DIA
+length(which(leftover.no.CKD$time_from_FBI1_to_DIA < 0 & abs(leftover.no.CKD$time_from_FBI1_to_DIA) < leftover.no.CKD$time_on_dialysis))
+leftover.no.CKD$time_on_dialysis[which(leftover.no.CKD$time_from_FBI1_to_DIA < 0)]
+leftover.no.CKD$time_from_FBI1_to_DIA[which(leftover.no.CKD$time_from_FBI1_to_DIA < 0)]
+leftover.no.CKD$time_from_FBI1_to_DIA[which(leftover.no.CKD$time_from_FBI1_to_DIA >= 0)]
+leftover.no.CKD$time_on_dialysis[which(leftover.no.CKD$time_from_FBI1_to_DIA >= 0)]
+
+
+
+num.FBI <- apply(leftover.no.CKD, 1, function(x){sum(grepl("FBI", x))})
+table(num.FBI)
+leftover.no.CKD.two.FBI <- leftover.no.CKD[which(num.FBI == 2), ]
+leftover.no.CKD.one.FBI <- leftover.no.CKD[which(num.FBI == 1), ]
+AKI1.date.col <- apply(leftover.no.CKD.one.FBI, 1, function(x){which(grepl("AKI1",x )) + 14})
+AKI2.date.col <- apply(leftover.no.CKD.one.FBI, 1, function(x){which(grepl("AKI2",x )) + 14})
+FBI.date.col <- apply(leftover.no.CKD.one.FBI, 1, function(x){which(grepl("FBI1",x )) + 14})
+
+
+
+for(i in 1:nrow(leftover.no.CKD.one.FBI)){
+  leftover.no.CKD.one.FBI$time_from_FBI_to_AKI1[i] <- as.Date(leftover.no.CKD.one.FBI[i, AKI1.date.col[i]]) - as.Date(leftover.no.CKD.one.FBI[i, FBI.date.col[i]])
+  leftover.no.CKD.one.FBI$time_from_FBI_to_AKI2[i] <- ifelse(length(AKI2.date.col[[i]]) == 0, NA, as.Date(leftover.no.CKD.one.FBI[i, AKI2.date.col[[i]]]) - as.Date(leftover.no.CKD.one.FBI[i, FBI.date.col[i]]))
+}
+
+length(which(leftover.no.CKD.one.FBI$time_from_FBI_to_AKI1 < 0 & leftover.no.CKD.one.FBI$time_from_FBI_to_AKI1 >= -275))
+length(which(leftover.no.CKD.one.FBI$time_from_FBI_to_AKI1 > 90 & (is.na(leftover.no.CKD.one.FBI$time_from_FBI_to_AKI2) |leftover.no.CKD.one.FBI$time_from_FBI_to_AKI2 > 90)))
+length(which(leftover.no.CKD.one.FBI$time_from_FBI_to_AKI2 < 0 & leftover.no.CKD.one.FBI$time_from_FBI_to_AKI2 >= -275))
+leftover.no.CKD.one.FBI$time_from_FBI_to_AKI2
+
+
+# length(which(apply(leftover.people.3, 1, function(x){any(grepl("AKI", x))})))
+# 
+# AKI.leftover <- leftover.people.3[which(apply(leftover.people.3, 1, function(x){any(grepl("AKI", x))})), ]
+# no.AKI.leftover <- leftover.people.3[which(apply(leftover.people.3, 1, function(x){!any(grepl("AKI", x))})), ]
+# 
+# AKI.CKD <- leftover.people.3[which(apply(leftover.people.3, 1, function(x){any(grepl("AKI", x)) & any(grepl("CKD", x)) & !any(grepl("DIA|ESKD|KT|HUS", x))})), ]
+# 
+# 
+# num.AKI <- apply(AKI.CKD, 1, function(x){sum(grepl("AKI", x))})
+# table(num.AKI)
+# AKI.CKD.DIA <- leftover.people.3[which(apply(leftover.people.3, 1, function(x){any(grepl("AKI", x)) & any(grepl("CKD", x)) & any(grepl("DIA", x)) & !any(grepl("ESKD|KT|HUS", x))})), ]
+# 
+# AKI.DIA <- leftover.people.3[which(apply(leftover.people.3, 1, function(x){any(grepl("AKI", x)) & any(grepl("DIA", x)) & !any(grepl("CKD|ESKD|KT|HUS", x))})), ]
+# length(which(apply(no.AKI.leftover, 1, function(x){any(grepl("CKD", x)) & any(grepl("DIA", x)) & !any(grepl("HUS", x))})))
+# 
+# CKD.DIA <- no.AKI.leftover[which(apply(no.AKI.leftover, 1, function(x){any(grepl("CKD", x)) & any(grepl("DIA", x)) & !any(grepl("HUS", x))})), ]
+# 
+# HUS <- no.AKI.leftover[which(apply(no.AKI.leftover, 1, function(x){any(grepl("HUS", x))})), ]
+# 
+# length(which(apply(no.AKI.leftover, 1, function(x){any(grepl("HUS", x)) & any(grepl("DIA", x)) & !any(grepl("CKD", x))})))
+# 
+# length(which(apply(no.AKI.leftover, 1, function(x){any(grepl("HUS", x))})))
+# 
+# 
+# no.AKI.leftover[which(apply(no.AKI.leftover, 1, function(x){any(grepl("HUS", x))})), ]
+
+
+AKI <- leftover.people[which(apply(leftover.people, 1, function(x){any(grepl("AKI", x))})), ]
+num.AKI <- apply(AKI, 1, function(x){sum(grepl("AKI", x))})
+table(num.AKI)
+
+num.FBI <- apply(AKI, 1, function(x){sum(grepl("FBI", x))})
+table(num.FBI)
+
+AKI.one.FBI.one.AKI <- AKI[which(num.FBI == 1 & num.AKI == 1), ]
+
+
+
+AKI.one.FBI.two.AKI <- AKI[which(num.FBI == 1 & num.AKI == 2), ]
+
+AKI.one.FBI.three.AKI <- AKI[which(num.FBI == 1 & num.AKI == 3), ]
+
+AKI.one.FBI.four.AKI <- AKI[which(num.FBI == 1 & num.AKI == 4), ]
+
+AKI.two.FBI.one.AKI <- AKI[which(num.FBI == 2 & num.AKI == 1), ]
+
+AKI.three.FBI.one.AKI <- AKI[which(num.FBI == 3 & num.AKI == 1), ]
+
+
+
+AKI.date.col <- apply(AKI.one.FBI.one.AKI, 1, function(x){which(grepl("AKI1", x)) + 14})
+FBI.date.col <- apply(AKI.one.FBI.one.AKI, 1, function(x){which(grepl("FBI", x)) + 14})
+AKI.one.FBI.one.AKI$time_from_FBI_to_AKI <- NA
+
+for(i in 1:nrow(AKI.one.FBI.one.AKI)){
+  AKI.one.FBI.one.AKI$time_from_FBI_to_AKI[i] <- as.Date(AKI.one.FBI.one.AKI[i, AKI.date.col[i]]) - as.Date(AKI.one.FBI.one.AKI[i, FBI.date.col[i]])  
+}
+
+length(which(AKI.one.FBI.one.AKI$time_from_FBI_to_AKI < -275))
+length(which(AKI.one.FBI.one.AKI$time_from_FBI_to_AKI >= -275 & AKI.one.FBI.one.AKI$time_from_FBI_to_AKI < 0))
+length(which(AKI.one.FBI.one.AKI$time_from_FBI_to_AKI > 90))
+
+
+nrow(AKI.one.FBI.two.AKI)
+AKI1.date.col <- apply(AKI.one.FBI.two.AKI, 1, function(x){which(grepl("AKI1", x)) + 14})
+AKI2.date.col <- apply(AKI.one.FBI.two.AKI, 1, function(x){which(grepl("AKI2", x))  + 14})
+FBI.date.col <- apply(AKI.one.FBI.two.AKI, 1, function(x){which(grepl("FBI", x)) + 14})
+AKI.one.FBI.two.AKI$time_from_FBI_to_AKI1 <- NA
+AKI.one.FBI.two.AKI$time_from_FBI_to_AKI2 <- NA
+
+for(i in 1:nrow(AKI.one.FBI.two.AKI)){
+  AKI.one.FBI.two.AKI$time_from_FBI_to_AKI1[i] <- as.Date(AKI.one.FBI.two.AKI[i, AKI1.date.col[i]]) - as.Date(AKI.one.FBI.two.AKI[i, FBI.date.col[i]])
+  AKI.one.FBI.two.AKI$time_from_FBI_to_AKI2[i] <- as.Date(AKI.one.FBI.two.AKI[i, AKI2.date.col[i]]) - as.Date(AKI.one.FBI.two.AKI[i, FBI.date.col[i]])
+}
+
+
+
+length(which(AKI.one.FBI.two.AKI$time_from_FBI_to_AKI1 > 90 & AKI.one.FBI.two.AKI$time_from_FBI_to_AKI2 > 90))
+length(which(AKI.one.FBI.two.AKI$time_from_FBI_to_AKI1 < -275 & AKI.one.FBI.two.AKI$time_from_FBI_to_AKI2 < -275))
+length(which(AKI.one.FBI.two.AKI$time_from_FBI_to_AKI1 < -275 & AKI.one.FBI.two.AKI$time_from_FBI_to_AKI2  <0 & AKI.one.FBI.two.AKI$time_from_FBI_to_AKI2 >= -275))
+
+length(which(AKI.one.FBI.two.AKI$time_from_FBI_to_AKI1 < -275 & AKI.one.FBI.two.AKI$time_from_FBI_to_AKI2  > 90))
+length(which(AKI.one.FBI.two.AKI$time_from_FBI_to_AKI1 < 0 & AKI.one.FBI.two.AKI$time_from_FBI_to_AKI1 >= -275 & AKI.one.FBI.two.AKI$time_from_FBI_to_AKI2 > 90))
+
+
+
+AKI.one.FBI.three.AKI
+AKI1.date.col <- apply(AKI.one.FBI.three.AKI, 1, function(x){which(grepl("AKI1", x)) + 14})
+AKI2.date.col <- apply(AKI.one.FBI.three.AKI, 1, function(x){which(grepl("AKI2", x))  + 14})
+AKI3.date.col <- apply(AKI.one.FBI.three.AKI, 1, function(x){which(grepl("AKI3", x))  + 14})
+FBI.date.col <- apply(AKI.one.FBI.three.AKI, 1, function(x){which(grepl("FBI", x)) + 14})
+AKI.one.FBI.three.AKI$time_from_FBI_to_AKI 
+
+AKI.one.FBI.four.AKI
+
+AKI.two.FBI.one.AKI
+AKI1.date.col <- apply(AKI.two.FBI.one.AKI, 1, function(x){which(grepl("AKI1", x)) + 14})
+FBI1.date.col <- apply(AKI.two.FBI.one.AKI, 1, function(x){which(grepl("FBI1", x)) + 14})
+FBI2.date.col <- apply(AKI.two.FBI.one.AKI, 1, function(x){which(grepl("FBI2", x)) + 14})
+AKI.two.FBI.one.AKI$time_from_FBI1_to_AKI <- NA
+AKI.two.FBI.one.AKI$time_from_FBI2_to_AKI <- NA
+
+for(i in 1:nrow(AKI.two.FBI.one.AKI)){
+  AKI.two.FBI.one.AKI$time_from_FBI1_to_AKI[i] <- as.Date(AKI.two.FBI.one.AKI[i, AKI1.date.col[i]]) - as.Date(AKI.two.FBI.one.AKI[i, FBI1.date.col[i]])  
+  AKI.two.FBI.one.AKI$time_from_FBI2_to_AKI[i] <- as.Date(AKI.two.FBI.one.AKI[i, AKI1.date.col[i]]) - as.Date(AKI.two.FBI.one.AKI[i, FBI2.date.col[i]])  
+}
+
+length(which(AKI.two.FBI.one.AKI$time_from_FBI1_to_AKI > 90 & AKI.two.FBI.one.AKI$time_from_FBI2_to_AKI > 90))
+
+which(AKI.two.FBI.one.AKI$time_from_FBI1_to_AKI < 0 & AKI.two.FBI.one.AKI$time_from_FBI2_to_AKI < 0)
+
+AKI.two.FBI.one.AKI$time_from_FBI1_to_AKI
+AKI.two.FBI.one.AKI$time_from_FBI2_to_AKI
+
+
+AKI.two.FBI.one.AKI$time_from_FBI2_to_AKI - AKI.two.FBI.one.AKI$time_from_FBI1_to_AKI 
+
+
+#AKI.two.FBI.three.AKI
+
+#AKI.three.FBI.one.AKI
+
+
+AKI.only.one.FBI.one.AKI <- AKI.one.FBI.one.AKI[which(apply(AKI.one.FBI.one.AKI, 1, function(x){!any(grepl("HUS|CKD|ESKD|DIA|KT", x))})), ] 
+
+AKI.only.one.FBI.two.AKI <- AKI.one.FBI.two.AKI[which(apply(AKI.one.FBI.two.AKI, 1, function(x){!any(grepl("HUS|CKD|ESKD|DIA|KT", x))})), ]
+AKI.only.one.FBI.three.AKI <- AKI.one.FBI.three.AKI[which(apply(AKI.one.FBI.three.AKI, 1, function(x){!any(grepl("HUS|CKD|ESKD|DIA|KT", x))})), ]
+AKI.only.one.FBI.four.AKI <- AKI.one.FBI.four.AKI
+AKI.only.two.FBI.one.AKI <- AKI.two.FBI.one.AKI[which(apply(AKI.two.FBI.one.AKI, 1, function(x){!any(grepl("HUS|CKD|ESKD|DIA|KT", x))})), ] 
+AKI.only.three.FBI.one.AKI <- AKI.three.FBI.one.AKI
+
+### who has all AKI more than 90 days after FBI?
+length(which(AKI.only.one.FBI.one.AKI$time_from_FBI_to_AKI > 90))
+length(which(AKI.only.one.FBI.two.AKI$time_from_FBI_to_AKI1 > 90 & AKI.only.one.FBI.two.AKI$time_from_FBI_to_AKI2 > 90))
+length(which(AKI.only.one.FBI.three.AKI$time_from_FBI_to_AKI1 > 90))
+AKI.only.one.FBI.three.AKI
+#length(which(AKI.only.one.FBI.four.AKI$time_from_FBI_to_AKI1 > 90))
+AKI.only.one.FBI.four.AKI
+length(which(AKI.only.two.FBI.one.AKI$time_from_FBI1_to_AKI > 90 & AKI.only.two.FBI.one.AKI$time_from_FBI2_to_AKI > 90 ))
+AKI.only.three.FBI.one.AKI
+
+
+### who has AKI in the 1-275 days before FBI?
+length(which(AKI.only.one.FBI.one.AKI$time_from_FBI_to_AKI < 0 & AKI.only.one.FBI.one.AKI$time_from_FBI_to_AKI >= -275))
+length(which(AKI.only.one.FBI.two.AKI$time_from_FBI_to_AKI1 < 0 & AKI.only.one.FBI.two.AKI$time_from_FBI_to_AKI1 >= -275))
+length(which(AKI.only.one.FBI.two.AKI$time_from_FBI_to_AKI2 < 0 & AKI.only.one.FBI.two.AKI$time_from_FBI_to_AKI2 >= -275))
+length(which(AKI.only.two.FBI.one.AKI$time_from_FBI1_to_AKI < 0 & AKI.only.two.FBI.one.AKI$time_from_FBI1_to_AKI >= -275))
+length(which(AKI.only.two.FBI.one.AKI$time_from_FBI2_to_AKI < 0 & AKI.only.two.FBI.one.AKI$time_from_FBI2_to_AKI >= -275))
+which(AKI.only.two.FBI.one.AKI$time_from_FBI1_to_AKI < 0 & AKI.only.two.FBI.one.AKI$time_from_FBI1_to_AKI >= -275)
+which(AKI.only.two.FBI.one.AKI$time_from_FBI2_to_AKI < 0 & AKI.only.two.FBI.one.AKI$time_from_FBI2_to_AKI >= -275)
+AKI.only.one.FBI.three.AKI
+
+
+AKI.only.one.FBI.four.AKI
+AKI.only.three.FBI.one.AKI
+leftover.people.3[which(apply(leftover.people.3, 1, function(x){any(grepl("HUS",x))})), ]
+
+
+
+
+which(apply(CKD.causal, 1, function(x){any(grepl("HUS", x))}))
+CKD.causal[28, ]
+which(apply(ESKD.causal, 1, function(x){any(grepl("HUS", x))}))
+which(apply(KT.causal, 1, function(x){any(grepl("HUS", x))}))
+
+which(apply(leftover.people, 1, function(x){any(grepl("HUS", x))}))
+leftover.people[which(apply(leftover.people, 1, function(x){any(grepl("HUS", x))})), ]
+
+
+
+
+
+### HOW MANY PEOPLE HAVE ESKD/CKD BEFORE FBI IN GENERAL 
+
+flow.chart.studyid <- c(AKI.causal.no.HUS$studyid, CKD.causal$studyid, ESKD.causal$studyid, KT.causal$studyid, leftover.people$studyid)
+
+flow.chart.people <- pano.with.kidney.outcomes[which(pano.with.kidney.outcomes$studyid %in% flow.chart.studyid), ]
+
+
+# CKD.date.col <- apply(pano.with.kidney.outcomes, 1, function(x){which(grepl("CKD",x)) + 14})
+# FBI1.date.col <- apply(pano.with.kidney.outcomes, 1, function(x){which(grepl("FBI1",x)) + 14})
+# ESKD.date.col <- apply(pano.with.kidney.outcomes, 1, function(x){which(grepl("ESKD", x )) + 14})
+# KT.date.col <- apply(pano.with.kidney.outcomes, 1, function(x){which(grepl("KT", x)) + 14})
+# for(i in 1:nrow(pano.with.kidney.outcomes)){
+#   pano.with.kidney.outcomes$time_from_FBI1_to_CKD[i] <- ifelse(length(CKD.date.col[[i]]) == 0, NA, as.Date(pano.with.kidney.outcomes[i, CKD.date.col[[i]]]) - as.Date(pano.with.kidney.outcomes[i, FBI1.date.col[i]]))
+#   pano.with.kidney.outcomes$time_from_FBI1_to_ESKD[i] <- ifelse(length(ESKD.date.col[[i]]) == 0, NA, as.Date(pano.with.kidney.outcomes[i, ESKD.date.col[[i]]]) - as.Date(pano.with.kidney.outcomes[i, FBI1.date.col[i]]))
+#   pano.with.kidney.outcomes$time_from_FBI1_to_KT[i] <- ifelse(length(KT.date.col[[i]]) == 0, NA, as.Date(pano.with.kidney.outcomes[i, KT.date.col[[i]]]) - as.Date(pano.with.kidney.outcomes[i, FBI1.date.col[i]]))
+# }
+# 
+# 
+# ### who had code for ESKD prior to FBI
+# length(which(pano.with.kidney.outcomes$time_from_FBI1_to_ESKD < 0))
+# 
+# #### who was on long-term dialysis at FBI onset
+# length(which(pano.with.kidney.outcomes$time_from_FBI1_to_DIA < 0 & pano.with.kidney.outcomes$time_on_dialysis > abs(pano.with.kidney.outcomes$time_from_FBI1_to_DIA)))
+# 
+# any(pano.with.kidney.outcomes$time_on_dialysis[which(pano.with.kidney.outcomes$time_from_FBI1_to_DIA < 0 & pano.with.kidney.outcomes$time_on_dialysis > abs(pano.with.kidney.outcomes$time_from_FBI1_to_DIA))] < 31)
+# 
+# ### put the two together
+# length(which((pano.with.kidney.outcomes$time_from_FBI1_to_ESKD < 0) | (pano.with.kidney.outcomes$time_from_FBI1_to_DIA < 0 & pano.with.kidney.outcomes$time_on_dialysis > abs(pano.with.kidney.outcomes$time_from_FBI1_to_DIA))))
+# 
+# pano.with.kidney.outcomes.ESKD.before <- pano.with.kidney.outcomes[which((pano.with.kidney.outcomes$time_from_FBI1_to_ESKD < 0) | (pano.with.kidney.outcomes$time_from_FBI1_to_DIA < 0 & pano.with.kidney.outcomes$time_on_dialysis > abs(pano.with.kidney.outcomes$time_from_FBI1_to_DIA))), ]
+# pano.with.kidney.outcomes.ESKD.before$time_from_FBI1_to_DIA
+# pano.with.kidney.outcomes.ESKD.before$time_on_dialysis
+# 
+# 
+# ### who has CKD before, but no ESKD/long term dialysis before
+# pano.with.kidney.outcomes.no.ESKD.before <- pano.with.kidney.outcomes[-which((pano.with.kidney.outcomes$time_from_FBI1_to_ESKD < 0) | (pano.with.kidney.outcomes$time_from_FBI1_to_DIA < 0 & pano.with.kidney.outcomes$time_on_dialysis > abs(pano.with.kidney.outcomes$time_from_FBI1_to_DIA))), ]
+# length(which(pano.with.kidney.outcomes.no.ESKD.before$time_from_FBI1_to_CKD < 0))
+# pano.with.kidney.outcomes.CKD.before <- pano.with.kidney.outcomes.no.ESKD.before[which(pano.with.kidney.outcomes.no.ESKD.before$time_from_FBI1_to_CKD < 0), ]
+# 
+# ### who had KT before
+# length(which(pano.with.kidney.outcomes$time_from_FBI1_to_KT < 0))
+# 
+# KT.before.studyid <- pano.with.kidney.outcomes$studyid[which(pano.with.kidney.outcomes$time_from_FBI1_to_KT < 0)]
+# ### how many of these had ESKD before
+# length(which(KT.before.studyid %in% pano.with.kidney.outcomes.ESKD.before$studyid))
+# ### how many of these had CKD before
+# length(which(KT.before.studyid %in% pano.with.kidney.outcomes.CKD.before$studyid))
+# 
+# 
+# any(pano.with.kidney.outcomes.CKD.before$studyid %in% pano.with.kidney.outcomes.ESKD.before$studyid)
+
+CKD.date.col <- apply(flow.chart.people, 1, function(x){which(grepl("CKD",x)) + 14})
+FBI1.date.col <- apply(flow.chart.people, 1, function(x){which(grepl("FBI1",x)) + 14})
+ESKD.date.col <- apply(flow.chart.people, 1, function(x){which(grepl("ESKD", x )) + 14})
+KT.date.col <- apply(flow.chart.people, 1, function(x){which(grepl("KT", x)) + 14})
+for(i in 1:nrow(flow.chart.people)){
+  flow.chart.people$time_from_FBI1_to_CKD[i] <- ifelse(length(CKD.date.col[[i]]) == 0, NA, as.Date(flow.chart.people[i, CKD.date.col[[i]]]) - as.Date(flow.chart.people[i, FBI1.date.col[i]]))
+  flow.chart.people$time_from_FBI1_to_ESKD[i] <- ifelse(length(ESKD.date.col[[i]]) == 0, NA, as.Date(flow.chart.people[i, ESKD.date.col[[i]]]) - as.Date(flow.chart.people[i, FBI1.date.col[i]]))
+  flow.chart.people$time_from_FBI1_to_KT[i] <- ifelse(length(KT.date.col[[i]]) == 0, NA, as.Date(flow.chart.people[i, KT.date.col[[i]]]) - as.Date(flow.chart.people[i, FBI1.date.col[i]]))
+}
+
+
+### who had code for ESKD prior to FBI
+length(which(flow.chart.people$time_from_FBI1_to_ESKD < 0))
+
+#### who was on long-term dialysis at FBI onset
+length(which(flow.chart.people$time_from_FBI1_to_DIA < 0 & flow.chart.people$time_on_dialysis > abs(flow.chart.people$time_from_FBI1_to_DIA)))
+
+any(flow.chart.people$time_on_dialysis[which(flow.chart.people$time_from_FBI1_to_DIA < 0 & flow.chart.people$time_on_dialysis > abs(flow.chart.people$time_from_FBI1_to_DIA))] < 31)
+
+### put the two together
+length(which((flow.chart.people$time_from_FBI1_to_ESKD < 0) | (flow.chart.people$time_from_FBI1_to_DIA < 0 & flow.chart.people$time_on_dialysis > abs(flow.chart.people$time_from_FBI1_to_DIA))))
+
+flow.chart.people.ESKD.before <- flow.chart.people[which((flow.chart.people$time_from_FBI1_to_ESKD < 0) | (flow.chart.people$time_from_FBI1_to_DIA < 0 & flow.chart.people$time_on_dialysis > abs(flow.chart.people$time_from_FBI1_to_DIA))), ]
+flow.chart.people.ESKD.before$time_from_FBI1_to_DIA
+flow.chart.people.ESKD.before$time_on_dialysis
+
+
+### who has CKD before, but no ESKD/long term dialysis before
+flow.chart.people.no.ESKD.before <- flow.chart.people[-which((flow.chart.people$time_from_FBI1_to_ESKD < 0) | (flow.chart.people$time_from_FBI1_to_DIA < 0 & flow.chart.people$time_on_dialysis > abs(flow.chart.people$time_from_FBI1_to_DIA))), ]
+length(which(flow.chart.people.no.ESKD.before$time_from_FBI1_to_CKD < 0))
+flow.chart.people.CKD.before <- flow.chart.people.no.ESKD.before[which(flow.chart.people.no.ESKD.before$time_from_FBI1_to_CKD < 0), ]
+
+### who had KT before
+length(which(flow.chart.people$time_from_FBI1_to_KT < 0))
+
+KT.before.studyid <- flow.chart.people$studyid[which(flow.chart.people$time_from_FBI1_to_KT < 0)]
+### how many of these had ESKD before
+length(which(KT.before.studyid %in% flow.chart.people.ESKD.before$studyid))
+### how many of these had CKD before
+length(which(KT.before.studyid %in% flow.chart.people.CKD.before$studyid))
+
+
+
+any(flow.chart.people.CKD.before$studyid %in% flow.chart.people.ESKD.before$studyid)
+
+
+### how many people had AKI in the 1-275 days before FBI
+
+# pano.with.kidney.outcomes.AKI.not.causal <- pano.with.kidney.outcomes[-which(pano.with.kidney.outcomes$studyid %in% AKI.causal.window.all$studyid), ]
+# nrow(pano.with.kidney.outcomes.AKI.not.causal)
+# ### who has AKI ever
+# pano.with.kidney.outcomes.with.AKI <- pano.with.kidney.outcomes.AKI.not.causal[which(apply(pano.with.kidney.outcomes.AKI.not.causal, 1, function(x){any(grepl("AKI", x))})), ]
+# nrow(pano.with.kidney.outcomes.with.AKI)
+# 
+# all(apply(pano.with.kidney.outcomes.with.AKI, 1 ,function(x){any(grepl("AKI", x))}))
+# 
+# num.FBI <- apply(pano.with.kidney.outcomes.with.AKI, 1, function(x){sum(grepl("FBI", x))})
+# table(num.FBI)
+# pano.with.kidney.outcomes.with.AKI.one.FBI <- pano.with.kidney.outcomes.with.AKI[which(num.FBI == 1), ]
+# pano.with.kidney.outcomes.with.AKI.two.FBI <- pano.with.kidney.outcomes.with.AKI[which(num.FBI == 2), ]
+# pano.with.kidney.outcomes.with.AKI.three.FBI <- pano.with.kidney.outcomes.with.AKI[which(num.FBI == 3), ]
+# #pano.with.kidney.outcomes.with.AKI.four.FBI <- pano.with.kidney.outcomes.with.AKI[which(num.FBI == 4), ]
+# 
+# #### number of AKI for people with one FBI
+# num.AKI <- apply(pano.with.kidney.outcomes.with.AKI.one.FBI, 1, function(x){sum(grepl("AKI", x))})
+# 
+# table(num.AKI)
+# 
+# AKI1.date.col <- apply(pano.with.kidney.outcomes.with.AKI.one.FBI, 1, function(x){which(grepl("AKI1",x)) + 14})
+# AKI2.date.col <- apply(pano.with.kidney.outcomes.with.AKI.one.FBI, 1, function(x){which(grepl("AKI2",x)) + 14})
+# AKI3.date.col <- apply(pano.with.kidney.outcomes.with.AKI.one.FBI, 1, function(x){which(grepl("AKI3",x)) + 14})
+# AKI4.date.col <- apply(pano.with.kidney.outcomes.with.AKI.one.FBI, 1, function(x){which(grepl("AKI4",x)) + 14})
+# 
+# 
+# FBI.date.col <- apply(pano.with.kidney.outcomes.with.AKI.one.FBI, 1, function(x){which(grepl("FBI1",x)) + 14})
+# 
+# for(i in 1:nrow(pano.with.kidney.outcomes.with.AKI.one.FBI)){
+#   pano.with.kidney.outcomes.with.AKI.one.FBI$time_from_FBI_to_AKI1[i] <- as.Date(pano.with.kidney.outcomes.with.AKI.one.FBI[i, AKI1.date.col[i]]) - as.Date(pano.with.kidney.outcomes.with.AKI.one.FBI[i, FBI.date.col[i]])
+#   pano.with.kidney.outcomes.with.AKI.one.FBI$time_from_FBI_to_AKI2[i] <- ifelse(length(AKI2.date.col[[i]]) == 0, NA, as.Date(pano.with.kidney.outcomes.with.AKI.one.FBI[i, AKI2.date.col[[i]]]) - as.Date(pano.with.kidney.outcomes.with.AKI.one.FBI[i, FBI.date.col[i]]))
+#   pano.with.kidney.outcomes.with.AKI.one.FBI$time_from_FBI_to_AKI3[i] <- ifelse(length(AKI3.date.col[[i]]) == 0, NA, as.Date(pano.with.kidney.outcomes.with.AKI.one.FBI[i, AKI3.date.col[[i]]]) - as.Date(pano.with.kidney.outcomes.with.AKI.one.FBI[i, FBI.date.col[i]]))
+#   pano.with.kidney.outcomes.with.AKI.one.FBI$time_from_FBI_to_AKI4[i] <- ifelse(length(AKI4.date.col[[i]]) == 0, NA, as.Date(pano.with.kidney.outcomes.with.AKI.one.FBI[i, AKI4.date.col[[i]]]) - as.Date(pano.with.kidney.outcomes.with.AKI.one.FBI[i, FBI.date.col[i]]))
+# }
+# 
+# length(which(pano.with.kidney.outcomes.with.AKI.one.FBI$time_from_FBI_to_AKI1 < 0 & pano.with.kidney.outcomes.with.AKI.one.FBI$time_from_FBI_to_AKI1 >= -275))
+# which(pano.with.kidney.outcomes.with.AKI.one.FBI$time_from_FBI_to_AKI1 < 0 & pano.with.kidney.outcomes.with.AKI.one.FBI$time_from_FBI_to_AKI1 >= -275)
+# length(which(pano.with.kidney.outcomes.with.AKI.one.FBI$time_from_FBI_to_AKI2 < 0 & pano.with.kidney.outcomes.with.AKI.one.FBI$time_from_FBI_to_AKI2 >= -275))
+# which(pano.with.kidney.outcomes.with.AKI.one.FBI$time_from_FBI_to_AKI2 < 0 & pano.with.kidney.outcomes.with.AKI.one.FBI$time_from_FBI_to_AKI2 >= -275)
+# length(which(pano.with.kidney.outcomes.with.AKI.one.FBI$time_from_FBI_to_AKI3 < 0 & pano.with.kidney.outcomes.with.AKI.one.FBI$time_from_FBI_to_AKI3 >= -275))
+# length(which(pano.with.kidney.outcomes.with.AKI.one.FBI$time_from_FBI_to_AKI4 < 0 & pano.with.kidney.outcomes.with.AKI.one.FBI$time_from_FBI_to_AKI4 >= -275))
+# 
+# 
+# 
+# 
+# #### people with two FBI
+# FBI1.date.col <- apply(pano.with.kidney.outcomes.with.AKI.two.FBI, 1, function(x){which(grepl("FBI1",x)) + 14})
+# FBI2.date.col <- apply(pano.with.kidney.outcomes.with.AKI.two.FBI, 1, function(x){which(grepl("FBI2",x)) + 14})
+# #### number of AKI for people with two FBI
+# num.AKI <- apply(pano.with.kidney.outcomes.with.AKI.two.FBI, 1, function(x){sum(grepl("AKI", x))})
+# 
+# table(num.AKI)
+# AKI1.date.col <- apply(pano.with.kidney.outcomes.with.AKI.two.FBI, 1, function(x){which(grepl("AKI1",x)) + 14})
+# AKI2.date.col <- apply(pano.with.kidney.outcomes.with.AKI.two.FBI, 1, function(x){which(grepl("AKI2",x)) + 14})
+# 
+# 
+# for(i in 1:nrow(pano.with.kidney.outcomes.with.AKI.two.FBI)){
+#   pano.with.kidney.outcomes.with.AKI.two.FBI$time_from_FBI1_to_AKI1[i] <- as.Date(pano.with.kidney.outcomes.with.AKI.two.FBI[i, AKI1.date.col[i]]) - as.Date(pano.with.kidney.outcomes.with.AKI.two.FBI[i, FBI1.date.col[i]])
+#   pano.with.kidney.outcomes.with.AKI.two.FBI$time_from_FBI1_to_AKI2[i] <- ifelse(length(AKI2.date.col[[i]]) == 0, NA, as.Date(pano.with.kidney.outcomes.with.AKI.two.FBI[i, AKI2.date.col[[i]]]) - as.Date(pano.with.kidney.outcomes.with.AKI.two.FBI[i, FBI1.date.col[i]]))  
+#   pano.with.kidney.outcomes.with.AKI.two.FBI$time_from_FBI2_to_AKI1[i] <- as.Date(pano.with.kidney.outcomes.with.AKI.two.FBI[i, AKI1.date.col[i]]) - as.Date(pano.with.kidney.outcomes.with.AKI.two.FBI[i, FBI2.date.col[i]])
+#   pano.with.kidney.outcomes.with.AKI.two.FBI$time_from_FBI2_to_AKI2[i] <- ifelse(length(AKI2.date.col[[i]]) == 0, NA, as.Date(pano.with.kidney.outcomes.with.AKI.two.FBI[i, AKI2.date.col[[i]]]) - as.Date(pano.with.kidney.outcomes.with.AKI.two.FBI[i, FBI2.date.col[i]]))  
+# }
+# 
+# 
+# pano.with.kidney.outcomes.with.AKI.two.FBI.two.AKI <- pano.with.kidney.outcomes.with.AKI.two.FBI[which(num.AKI == 2), ]
+# 
+# length(which(pano.with.kidney.outcomes.with.AKI.two.FBI.two.AKI$time_from_FBI1_to_AKI1 < 0 & pano.with.kidney.outcomes.with.AKI.two.FBI.two.AKI$time_from_FBI1_to_AKI1 >= -275))
+# length(which(pano.with.kidney.outcomes.with.AKI.two.FBI.two.AKI$time_from_FBI1_to_AKI2 < 0 & pano.with.kidney.outcomes.with.AKI.two.FBI.two.AKI$time_from_FBI1_to_AKI2 >= -275))
+# length(which(pano.with.kidney.outcomes.with.AKI.two.FBI.two.AKI$time_from_FBI2_to_AKI1 < 0 & pano.with.kidney.outcomes.with.AKI.two.FBI.two.AKI$time_from_FBI2_to_AKI1 >= -275))
+# length(which(pano.with.kidney.outcomes.with.AKI.two.FBI.two.AKI$time_from_FBI2_to_AKI2 < 0 & pano.with.kidney.outcomes.with.AKI.two.FBI.two.AKI$time_from_FBI2_to_AKI2 >= -275))
+# 
+# which(pano.with.kidney.outcomes.with.AKI.two.FBI.two.AKI$time_from_FBI2_to_AKI1 < 0 & pano.with.kidney.outcomes.with.AKI.two.FBI.two.AKI$time_from_FBI2_to_AKI1 >= -275)
+# which(pano.with.kidney.outcomes.with.AKI.two.FBI.two.AKI$time_from_FBI2_to_AKI2 < 0 & pano.with.kidney.outcomes.with.AKI.two.FBI.two.AKI$time_from_FBI2_to_AKI2 >= -275)
+# 
+# pano.with.kidney.outcomes.with.AKI.two.FBI.one.AKI <- pano.with.kidney.outcomes.with.AKI.two.FBI[which(num.AKI == 1), ]
+# length(which(pano.with.kidney.outcomes.with.AKI.two.FBI.one.AKI$time_from_FBI1_to_AKI1 < 0 & pano.with.kidney.outcomes.with.AKI.two.FBI.one.AKI$time_from_FBI1_to_AKI1 >= -275))
+# which(pano.with.kidney.outcomes.with.AKI.two.FBI.one.AKI$time_from_FBI1_to_AKI1 < 0 & pano.with.kidney.outcomes.with.AKI.two.FBI.one.AKI$time_from_FBI1_to_AKI1 >= -275)
+# length(which(pano.with.kidney.outcomes.with.AKI.two.FBI.one.AKI$time_from_FBI2_to_AKI1 < 0 & pano.with.kidney.outcomes.with.AKI.two.FBI.one.AKI$time_from_FBI2_to_AKI1 >= -275))
+# which(pano.with.kidney.outcomes.with.AKI.two.FBI.one.AKI$time_from_FBI2_to_AKI1 < 0 & pano.with.kidney.outcomes.with.AKI.two.FBI.one.AKI$time_from_FBI2_to_AKI1 >= -275)
+# 
+# 
+# pano.with.kidney.outcomes.with.AKI.three.FBI
+
+
+### 82 people have AKI in the 0-275 days before at least one FBI
+
+
+flow.chart.people.AKI.not.causal <- flow.chart.people[-which(flow.chart.people$studyid %in% AKI.causal.window.all$studyid), ]
+nrow(flow.chart.people.AKI.not.causal)
+### who has AKI ever
+flow.chart.people.with.AKI <- flow.chart.people.AKI.not.causal[which(apply(flow.chart.people.AKI.not.causal, 1, function(x){any(grepl("AKI", x))})), ]
+nrow(flow.chart.people.with.AKI)
+
+all(apply(flow.chart.people.with.AKI, 1 ,function(x){any(grepl("AKI", x))}))
+
+num.FBI <- apply(flow.chart.people.with.AKI, 1, function(x){sum(grepl("FBI", x))})
+table(num.FBI)
+flow.chart.people.with.AKI.one.FBI <- flow.chart.people.with.AKI[which(num.FBI == 1), ]
+flow.chart.people.with.AKI.two.FBI <- flow.chart.people.with.AKI[which(num.FBI == 2), ]
+flow.chart.people.with.AKI.three.FBI <- flow.chart.people.with.AKI[which(num.FBI == 3), ]
+#pano.with.kidney.outcomes.with.AKI.four.FBI <- pano.with.kidney.outcomes.with.AKI[which(num.FBI == 4), ]
+
+#### number of AKI for people with one FBI
+num.AKI <- apply(flow.chart.people.with.AKI.one.FBI, 1, function(x){sum(grepl("AKI", x))})
+
+table(num.AKI)
+
+AKI1.date.col <- apply(flow.chart.people.with.AKI.one.FBI, 1, function(x){which(grepl("AKI1",x)) + 14})
+AKI2.date.col <- apply(flow.chart.people.with.AKI.one.FBI, 1, function(x){which(grepl("AKI2",x)) + 14})
+AKI3.date.col <- apply(flow.chart.people.with.AKI.one.FBI, 1, function(x){which(grepl("AKI3",x)) + 14})
+AKI4.date.col <- apply(flow.chart.people.with.AKI.one.FBI, 1, function(x){which(grepl("AKI4",x)) + 14})
+
+
+FBI.date.col <- apply(flow.chart.people.with.AKI.one.FBI, 1, function(x){which(grepl("FBI1",x)) + 14})
+
+for(i in 1:nrow(flow.chart.people.with.AKI.one.FBI)){
+  flow.chart.people.with.AKI.one.FBI$time_from_FBI_to_AKI1[i] <- as.Date(flow.chart.people.with.AKI.one.FBI[i, AKI1.date.col[i]]) - as.Date(flow.chart.people.with.AKI.one.FBI[i, FBI.date.col[i]])
+  flow.chart.people.with.AKI.one.FBI$time_from_FBI_to_AKI2[i] <- ifelse(length(AKI2.date.col[[i]]) == 0, NA, as.Date(flow.chart.people.with.AKI.one.FBI[i, AKI2.date.col[[i]]]) - as.Date(flow.chart.people.with.AKI.one.FBI[i, FBI.date.col[i]]))
+  flow.chart.people.with.AKI.one.FBI$time_from_FBI_to_AKI3[i] <- ifelse(length(AKI3.date.col[[i]]) == 0, NA, as.Date(flow.chart.people.with.AKI.one.FBI[i, AKI3.date.col[[i]]]) - as.Date(flow.chart.people.with.AKI.one.FBI[i, FBI.date.col[i]]))
+  flow.chart.people.with.AKI.one.FBI$time_from_FBI_to_AKI4[i] <- ifelse(length(AKI4.date.col[[i]]) == 0, NA, as.Date(flow.chart.people.with.AKI.one.FBI[i, AKI4.date.col[[i]]]) - as.Date(flow.chart.people.with.AKI.one.FBI[i, FBI.date.col[i]]))
+}
+
+length(which(flow.chart.people.with.AKI.one.FBI$time_from_FBI_to_AKI1 < 0 & flow.chart.people.with.AKI.one.FBI$time_from_FBI_to_AKI1 >= -275))
+which(flow.chart.people.with.AKI.one.FBI$time_from_FBI_to_AKI1 < 0 & flow.chart.people.with.AKI.one.FBI$time_from_FBI_to_AKI1 >= -275)
+length(which(flow.chart.people.with.AKI.one.FBI$time_from_FBI_to_AKI2 < 0 & flow.chart.people.with.AKI.one.FBI$time_from_FBI_to_AKI2 >= -275))
+which(flow.chart.people.with.AKI.one.FBI$time_from_FBI_to_AKI2 < 0 & flow.chart.people.with.AKI.one.FBI$time_from_FBI_to_AKI2 >= -275)
+length(which(flow.chart.people.with.AKI.one.FBI$time_from_FBI_to_AKI3 < 0 & flow.chart.people.with.AKI.one.FBI$time_from_FBI_to_AKI3 >= -275))
+length(which(flow.chart.people.with.AKI.one.FBI$time_from_FBI_to_AKI4 < 0 & flow.chart.people.with.AKI.one.FBI$time_from_FBI_to_AKI4 >= -275))
+
+
+### REVISED WITH FLOW CHART  76 people 
+
+#### people with two FBI
+FBI1.date.col <- apply(flow.chart.people.with.AKI.two.FBI, 1, function(x){which(grepl("FBI1",x)) + 14})
+FBI2.date.col <- apply(flow.chart.people.with.AKI.two.FBI, 1, function(x){which(grepl("FBI2",x)) + 14})
+#### number of AKI for people with two FBI
+num.AKI <- apply(flow.chart.people.with.AKI.two.FBI, 1, function(x){sum(grepl("AKI", x))})
+
+table(num.AKI)
+AKI1.date.col <- apply(flow.chart.people.with.AKI.two.FBI, 1, function(x){which(grepl("AKI1",x)) + 14})
+AKI2.date.col <- apply(flow.chart.people.with.AKI.two.FBI, 1, function(x){which(grepl("AKI2",x)) + 14})
+
+
+for(i in 1:nrow(flow.chart.people.with.AKI.two.FBI)){
+  flow.chart.people.with.AKI.two.FBI$time_from_FBI1_to_AKI1[i] <- as.Date(flow.chart.people.with.AKI.two.FBI[i, AKI1.date.col[i]]) - as.Date(flow.chart.people.with.AKI.two.FBI[i, FBI1.date.col[i]])
+  flow.chart.people.with.AKI.two.FBI$time_from_FBI1_to_AKI2[i] <- ifelse(length(AKI2.date.col[[i]]) == 0, NA, as.Date(flow.chart.people.with.AKI.two.FBI[i, AKI2.date.col[[i]]]) - as.Date(flow.chart.people.with.AKI.two.FBI[i, FBI1.date.col[i]]))  
+  flow.chart.people.with.AKI.two.FBI$time_from_FBI2_to_AKI1[i] <- as.Date(flow.chart.people.with.AKI.two.FBI[i, AKI1.date.col[i]]) - as.Date(flow.chart.people.with.AKI.two.FBI[i, FBI2.date.col[i]])
+  flow.chart.people.with.AKI.two.FBI$time_from_FBI2_to_AKI2[i] <- ifelse(length(AKI2.date.col[[i]]) == 0, NA, as.Date(flow.chart.people.with.AKI.two.FBI[i, AKI2.date.col[[i]]]) - as.Date(flow.chart.people.with.AKI.two.FBI[i, FBI2.date.col[i]]))  
+}
+
+
+flow.chart.people.with.AKI.two.FBI.two.AKI <- flow.chart.people.with.AKI.two.FBI[which(num.AKI == 2), ]
+
+length(which(flow.chart.people.with.AKI.two.FBI.two.AKI$time_from_FBI1_to_AKI1 < 0 & flow.chart.people.with.AKI.two.FBI.two.AKI$time_from_FBI1_to_AKI1 >= -275))
+length(which(flow.chart.people.with.AKI.two.FBI.two.AKI$time_from_FBI1_to_AKI2 < 0 & flow.chart.people.with.AKI.two.FBI.two.AKI$time_from_FBI1_to_AKI2 >= -275))
+length(which(flow.chart.people.with.AKI.two.FBI.two.AKI$time_from_FBI2_to_AKI1 < 0 & flow.chart.people.with.AKI.two.FBI.two.AKI$time_from_FBI2_to_AKI1 >= -275))
+length(which(flow.chart.people.with.AKI.two.FBI.two.AKI$time_from_FBI2_to_AKI2 < 0 & flow.chart.people.with.AKI.two.FBI.two.AKI$time_from_FBI2_to_AKI2 >= -275))
+
+
+which(flow.chart.people.with.AKI.two.FBI.two.AKI$time_from_FBI2_to_AKI1 < 0 & flow.chart.people.with.AKI.two.FBI.two.AKI$time_from_FBI2_to_AKI1 >= -275)
+which(flow.chart.people.with.AKI.two.FBI.two.AKI$time_from_FBI2_to_AKI2 < 0 & flow.chart.people.with.AKI.two.FBI.two.AKI$time_from_FBI2_to_AKI2 >= -275)
+
+flow.chart.people.with.AKI.two.FBI.one.AKI <- flow.chart.people.with.AKI.two.FBI[which(num.AKI == 1), ]
+length(which(flow.chart.people.with.AKI.two.FBI.one.AKI$time_from_FBI1_to_AKI1 < 0 & flow.chart.people.with.AKI.two.FBI.one.AKI$time_from_FBI1_to_AKI1 >= -275))
+which(flow.chart.people.with.AKI.two.FBI.one.AKI$time_from_FBI1_to_AKI1 < 0 & flow.chart.people.with.AKI.two.FBI.one.AKI$time_from_FBI1_to_AKI1 >= -275)
+length(which(flow.chart.people.with.AKI.two.FBI.one.AKI$time_from_FBI2_to_AKI1 < 0 & flow.chart.people.with.AKI.two.FBI.one.AKI$time_from_FBI2_to_AKI1 >= -275))
+which(flow.chart.people.with.AKI.two.FBI.one.AKI$time_from_FBI2_to_AKI1 < 0 & flow.chart.people.with.AKI.two.FBI.one.AKI$time_from_FBI2_to_AKI1 >= -275)
+
+
+
+flow.chart.people.with.AKI.three.FBI
+
+### save "flow chart people"
+
+
+write.csv(flow.chart.people, "Data//1221_people_in_flowchart_kidney_timeline.csv")
+
+
+### IN ADDITION TO THESE, WHO HAS SHORT-TERM DIALYSIS ONGOING AT FBI ONSET
+
+flow.chart.people.with.AKI.three.FBI
+
+
+
+nrow(flow.chart.people.with.AKI.two.FBI)
+nrow(flow.chart.people.with.AKI.one.FBI)
+
+
+
+### remove people who have AKI episode in the 1-275 days before FBI
+flow.chart.people.with.AKI.one.FBI.2 <- flow.chart.people.with.AKI.one.FBI[-which((flow.chart.people.with.AKI.one.FBI$time_from_FBI_to_AKI1 < 0 & flow.chart.people.with.AKI.one.FBI$time_from_FBI_to_AKI1 >= -275) | (flow.chart.people.with.AKI.one.FBI$time_from_FBI_to_AKI2 < 0 & flow.chart.people.with.AKI.one.FBI$time_from_FBI_to_AKI2 >= -275)), ]
+nrow(flow.chart.people.with.AKI.one.FBI) - nrow(flow.chart.people.with.AKI.one.FBI.2)
+
+### define short term dialysis as <= 30 days
+### is anyone on short-term dialysis at onset?
+which(flow.chart.people.with.AKI.one.FBI.2$time_on_dialysis <= 30)
+flow.chart.people.with.AKI.one.FBI.2$time_from_FBI1_to_DIA[which(flow.chart.people.with.AKI.one.FBI.2$time_on_dialysis <= 30)]
+
+### no
+### but 1-5 people were on short-term dialysis in the 200 days before FBI
+
+
+nrow(flow.chart.people.with.AKI.two.FBI.two.AKI)
+flow.chart.people.with.AKI.two.FBI.two.AKI.2 <- flow.chart.people.with.AKI.two.FBI.two.AKI[-which((flow.chart.people.with.AKI.two.FBI.two.AKI$time_from_FBI2_to_AKI1 < 0 & flow.chart.people.with.AKI.two.FBI.two.AKI$time_from_FBI2_to_AKI1 >= -275) | (flow.chart.people.with.AKI.two.FBI.two.AKI$time_from_FBI2_to_AKI2 < 0 & flow.chart.people.with.AKI.two.FBI.two.AKI$time_from_FBI2_to_AKI2 >= -275)), ]
+
+
+flow.chart.people.with.AKI.two.FBI.two.AKI.2$time_on_dialysis
+### none are on short-term dialysis
+
+nrow(flow.chart.people.with.AKI.two.FBI.one.AKI)
+flow.chart.people.with.AKI.two.FBI.one.AKI.2 <- flow.chart.people.with.AKI.two.FBI.one.AKI[-which((flow.chart.people.with.AKI.two.FBI.one.AKI$time_from_FBI1_to_AKI1 < 0 & flow.chart.people.with.AKI.two.FBI.one.AKI$time_from_FBI1_to_AKI1 >= -275)| (flow.chart.people.with.AKI.two.FBI.one.AKI$time_from_FBI2_to_AKI1 < 0 & flow.chart.people.with.AKI.two.FBI.one.AKI$time_from_FBI2_to_AKI1 >= -275)), ]
+
+flow.chart.people.with.AKI.two.FBI.one.AKI.2$time_on_dialysis
+
+
+
+```
